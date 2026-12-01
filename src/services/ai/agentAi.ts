@@ -7,6 +7,10 @@ import type { ApiResult, FlowRequest, ReviewedMapping } from '@/types';
 import type { AiInsight, CompletionResult, ModelChoice } from '@/types/ai';
 import type { MappingProposalSet } from '@/types/mappingAi';
 import type { EnrichmentOptions } from '@/types/profile';
+import { buildConversionInput, parseConversionOutput } from '@/domain/projectConversion';
+import { buildIndex as buildKnowledgeIndex, search } from '@/domain/retrieval';
+import { getKnowledge } from '../chat/knowledgeSource';
+import { loadActiveProject } from '../projectData';
 import { getProcSources } from '../procSource';
 import type { AiGatewayClient } from '../aiGateway';
 import type { AgentAiService, MappingDecisionService, Services } from '../types';
@@ -17,6 +21,16 @@ type Deps = Pick<Services, 'dataModel' | 'lineage' | 'procedures' | 'mapping' | 
 
 /** Texts per embedding request (the gateway accepts up to 500). */
 const EMBED_BATCH = 400;
+
+/** The few uploaded-document passages most relevant to `query` (BM25, same retrieval as the chatbot). Never the whole document set. */
+async function documentExcerpts(query: string): Promise<string[]> {
+  try {
+    const { chunks } = await getKnowledge();
+    const docs = chunks.filter((c) => c.kind === 'documentation');
+    if (!docs.length) return [];
+    return search(buildKnowledgeIndex(docs), query, { entities: [], limit: 3 }).map((r) => `${r.chunk.title}\n${r.chunk.text}`);
+  } catch { return []; }
+}
 
 /**
  * AI features for Agents 1-5. Each method gathers workbook-derived context from the existing agent service, builds a
@@ -97,6 +111,21 @@ export function createAgentAi(deps: Deps, gateway: AiGatewayClient, decisions?: 
       const set = parseAiRuleOutput(input, r.data.text);
       if (!set) return { data: null, meta: r.meta, error: { code: 'BAD_OUTPUT', message: 'The model did not return the expected JSON. Try again, or choose a model that follows JSON instructions in AI Settings.' } };
       return { data: set, meta: { ...r.meta, provider: r.data.provider, model: r.data.model, note: 'AI expressions checked against the TRAQ function list and in-scope TRAQ columns. Rules still need confirmed mappings and approval.' } };
+    },
+    async convertProjectRules(req, choice) {
+      const m = await need(deps.dataModel.exportMetadata()); if (!m.ok) return m.error;
+      const ctx = await loadActiveProject().catch(() => null);
+      if (!ctx) return fail('NO_CONTEXT', 'The active project could not be loaded.');
+      const query = req.rules.slice(0, 8).map((r) => `${r.rule.logic} ${r.rule.column}`).join(' ');
+      const input = buildConversionInput(m.value, req.rules, {
+        syntaxNotes: ctx.project.targetSyntaxNotes, excerpts: await documentExcerpts(query), sourceName: ctx.project.source.name, targetName: ctx.project.target.name,
+      }, req.budget);
+      if (!input) return fail('NO_CONTEXT', 'There are no rules to convert.');
+      const r = await gateway.complete({ messages: input.prompt.messages, json: true, maxTokens: input.prompt.maxTokens, temperature: 0.1, agent: 'agent5-project-convert', provider: choice?.provider, model: choice?.model });
+      if (r.data === null) return { data: null, meta: r.meta, error: r.error ?? { code: 'PROVIDER_ERROR', message: 'The AI request failed.' } };
+      const set = parseConversionOutput(input, r.data.text);
+      if (!set) return { data: null, meta: r.meta, error: { code: 'BAD_OUTPUT', message: 'The model did not return the expected JSON. Try again, or choose a model that follows JSON instructions in AI Settings.' } };
+      return { data: set, meta: { ...r.meta, provider: r.data.provider, model: r.data.model, note: 'AI expressions checked against the target data model. Each is a draft until you approve it.' } };
     },
     async rankMappings(table, choice, enrich) {
       const r = await propose(table, choice, enrich);

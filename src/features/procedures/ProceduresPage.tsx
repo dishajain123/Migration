@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { InfoTip } from '@/components/InfoTip';
 import { AsyncView, Badge, Button, Card, CardHeader, DataTable, Input, OriginBadge, PageHeader, Select, SimulatedBadge, Tabs } from '@/components/ui';
 import { AiInsightPanel } from '@/components/AiInsightPanel';
+import { useActiveProject } from '@/hooks/useActiveProject';
 import { noResult, useAsync } from '@/hooks/useAsync';
 import { services } from '@/services';
 import { useReviewStore } from '@/stores/reviewStore';
@@ -17,18 +18,25 @@ const KIND_LABEL: Record<ProcKind, string> = {
 
 export function ProceduresPage() {
   const [tab, setTab] = useState<Tab>('sources');
+  const { sourceName, targetName, builtIn } = useActiveProject();
+  const tabs: { id: Tab; label: string }[] = builtIn
+    ? [{ id: 'sources', label: 'Source procedures (SQL)' }, { id: 'catalogue', label: 'Referenced objects' }, { id: 'expressions', label: 'Documented expressions' }, { id: 'sql', label: 'SQL analyzer' }]
+    : [{ id: 'sources', label: 'Source procedures (SQL)' }, { id: 'sql', label: 'SQL analyzer' }];
   return (
     <div>
       <PageHeader
         title="Agent 3 · Procedure & Business Logic Analyzer"
-        description="Analyse the 14 sample CrisMac procedures' SQL, catalogue what the workbook references, and run the SQL analyzer on pasted SQL."
+        description={builtIn
+          ? "Analyse the 14 sample CrisMac procedures' SQL, catalogue what the workbook references, and run the SQL analyzer on pasted SQL."
+          : `Analyse the SQL you uploaded for ${sourceName} (procedures, scripts), see what each statement reads and writes, and run the SQL analyzer on pasted SQL.`}
         right={<InfoTip title="What's SQL and what's names-only" align="right">
-          <span><b>Source procedures:</b> the 14 sample procedures have real SQL, parsed by pattern matching (not AI), with columns traced to the TRAQ model.</span>
-          <span><b>Everything else:</b> the workbook gives names and remarks only - no operation is asserted beyond keywords in the surrounding text.</span>
+          <span><b>Source procedures:</b> {builtIn ? 'the 14 sample procedures have real SQL' : 'your uploaded SQL'}, parsed by pattern matching (not AI) and never executed, with columns traced to the {targetName} model by name.</span>
+          {builtIn && <span><b>Everything else:</b> the workbook gives names and remarks only - no operation is asserted beyond keywords in the surrounding text.</span>}
           <span><b>Summaries:</b> template text, labelled Simulated, never AI-generated unless you run the AI insight panel.</span>
+          <span><b>Dialects:</b> the parser targets T-SQL-style statements. Constructs it cannot read are listed as warnings, not guessed.</span>
         </InfoTip>}
       />
-      <Tabs<Tab> value={tab} onChange={setTab} tabs={[{ id: 'sources', label: 'Source procedures (SQL)' }, { id: 'catalogue', label: 'Referenced objects' }, { id: 'expressions', label: 'Documented expressions' }, { id: 'sql', label: 'SQL analyzer' }]} />
+      <Tabs<Tab> value={tabs.some((t) => t.id === tab) ? tab : 'sources'} onChange={setTab} tabs={tabs} />
       <div className="mt-3">
         {tab === 'sources' && <SourceProcedures />}
         {tab === 'catalogue' && <Catalogue />}

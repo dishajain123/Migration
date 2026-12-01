@@ -23,6 +23,9 @@ export function allRelationships(model: WorkbookModel): Relationship[] {
         });
       }
     }
+    for (const fk of model.foreignKeys ?? []) {
+      out.push({ id: fk.id, fromTable: fk.fromTable, fromColumn: fk.fromColumn, toTable: fk.toTable, toColumn: fk.toColumn, kind: 'FOREIGN KEY', remark: 'Declared foreign key', sheet: fk.sheet, rowNo: fk.rowNo });
+    }
     return out;
   });
 }

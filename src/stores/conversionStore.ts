@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { scopedKey } from '@/services/activeProject';
 import { DEFAULT_SETTINGS } from '@/domain/ruleConversion/convert';
 import type { ConversionSettings, RuleDecision, RuleEdit, RuleTemplate, SqlFileAnalysis, TraqRuleFields } from '@/types';
 
@@ -72,7 +73,7 @@ export const useConversionStore = create<ConversionState>()(
       resetAllEdits() { set({ edits: {} }); },
     }),
     {
-      name: 'crismac-traq-rule-conversion-v1',
+      name: scopedKey('crismac-traq-rule-conversion-v1'),
       partialize: (s) => ({ settings: s.settings, templateId: s.templateId, edits: s.edits }),
     },
   ),

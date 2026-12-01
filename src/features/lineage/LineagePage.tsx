@@ -8,6 +8,7 @@ import { lineageExportDoc } from '@/domain/lineageExport';
 import { AsyncView, Badge, Button, Card, OriginBadge, PageHeader, Select } from '@/components/ui';
 import { groupEdges, visibleColumnMap, type EdgeGroup } from '@/domain/lineageFlow';
 import { AiInsightPanel } from '@/components/AiInsightPanel';
+import { useActiveProject } from '@/hooks/useActiveProject';
 import { useAsync } from '@/hooks/useAsync';
 import { useFullscreen } from '@/hooks/useFullscreen';
 import { services } from '@/services';
@@ -26,6 +27,7 @@ function readGuideOpen(): boolean {
 }
 
 export function LineagePage() {
+  const names = useActiveProject();
   const [params] = useSearchParams();
   const urlTable = params.get('table');
   const [internalOnly, setInternalOnly] = useState(false);
@@ -51,8 +53,12 @@ export function LineagePage() {
     if (selection) return selection;
     const names = catalog.data?.map((c) => c.name) ?? [];
     if (urlTable && names.includes(urlTable)) return [urlTable];
-    if (!urlTable && names.includes(DEFAULT_TABLE)) return [DEFAULT_TABLE];
-    return [];
+    if (urlTable) return [];
+    // The sample starts at its end point; any other project starts at its most-fed target table (else its first table).
+    if (names.includes(DEFAULT_TABLE)) return [DEFAULT_TABLE];
+    const target = catalog.data?.filter((c) => c.system === 'TRAQ').sort((a, b) => b.directSources - a.directSources)[0];
+    const first = target?.name ?? names[0];
+    return first ? [first] : [];
   }, [selection, catalog.data, urlTable]);
 
   const req: FlowRequest = useMemo(
@@ -109,7 +115,7 @@ export function LineagePage() {
             <OriginBadge meta={flow.meta ?? catalog.meta} />
             <InfoTip title="About Data Flow & Lineage" align="right">
               <span><b>What it does:</b> draws every documented mapping between tables as an arrow, down to individual columns.</span>
-              <span><b>Why it matters:</b> before moving data from CrisMac to TRAQ you need to know which source feeds which target, and what changes in between.</span>
+              <span><b>Why it matters:</b> before moving data from {names.sourceName} to {names.targetName} you need to know which source feeds which target, and what changes in between.</span>
               <span><b>How to use it:</b> pick tables, choose how far to trace, then click tables, columns and arrows for details.</span>
             </InfoTip>
           </div>
@@ -123,7 +129,7 @@ export function LineagePage() {
         </button>
         {guideOpen && (
           <ol className="anim-fade grid gap-3 border-t border-border px-4 py-3 text-xs text-muted sm:grid-cols-2 xl:grid-cols-4">
-            <Step n={1} title="Pick tables">Tick one or more tables in the list. Search or filter by layer to find them. We start with {DEFAULT_TABLE}, the end point of this project.</Step>
+            <Step n={1} title="Pick tables">Tick one or more tables in the list. Search or filter by layer to find them. We start with {tables[0] ?? 'the first table'}.</Step>
             <Step n={2} title="Choose a direction">Upstream shows where data originates, downstream shows where it ends up. Raise the depth, or choose All levels, to follow it further.</Step>
             <Step n={3} title="Read the graph">Left to right is the direction of data. A solid grey arrow is a direct copy; a dashed purple arrow is a transformation. Collapse tables you do not need.</Step>
             <Step n={4} title="Inspect">Click a table to highlight its path (blue is upstream, green is downstream). Click a column or an arrow to read its mapping and transformation logic.</Step>
@@ -131,7 +137,7 @@ export function LineagePage() {
         )}
       </Card>
 
-      <AsyncView state={catalog} isEmpty={(c) => c.length === 0} emptyMessage="No lineage found in the workbook for these options. Try turning off 'Internal TRAQ flow only'.">
+      <AsyncView state={catalog} isEmpty={(c) => c.length === 0} emptyMessage={`No lineage found for these options. Lineage comes from uploaded mapping files and SQL; try turning off '${names.targetName} tables only'.`}>
         {(entries) => (
           <div className="space-y-4">
             {/* Step 1: choose tables (full width, compact) */}
@@ -196,6 +202,7 @@ function Controls(p: {
   onInternal: (v: boolean) => void; onNotUsed: (v: boolean) => void; onReset: () => void;
   getExportDoc: () => ExportDoc | null; canExport: boolean;
 }) {
+  const { sourceName, targetName } = useActiveProject();
   return (
     <Card className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2 text-sm">
       <span className="flex items-center gap-1.5 font-medium">2. Trace <InfoTip title="Trace options">
@@ -210,7 +217,7 @@ function Controls(p: {
         </Select>
       </label>
       <Button variant="outline" size="sm" disabled={!p.canDeepen} onClick={() => p.onDepth(p.depth + 1)} title="Follow the lineage one more hop"><Plus size={13} /> One more level</Button>
-      <label className="flex items-center gap-1.5" title="Hide CrisMac source tables and show only flow between TRAQ tables"><input type="checkbox" checked={p.internalOnly} onChange={(e) => p.onInternal(e.target.checked)} /> TRAQ tables only</label>
+      <label className="flex items-center gap-1.5" title={`Hide ${sourceName} source tables and show only flow between ${targetName} tables`}><input type="checkbox" checked={p.internalOnly} onChange={(e) => p.onInternal(e.target.checked)} /> {targetName} tables only</label>
       <label className="flex items-center gap-1.5" title="Include links the workbook marks NOT USED (documented but not loaded)"><input type="checkbox" checked={p.includeNotUsed} onChange={(e) => p.onNotUsed(e.target.checked)} /> Include NOT USED links</label>
       <div className="ml-auto flex items-center gap-2">
         <ExportMenu getDoc={p.getExportDoc} baseName="lineage" disabled={!p.canExport} />

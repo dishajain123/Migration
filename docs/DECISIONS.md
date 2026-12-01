@@ -12,4 +12,9 @@
 10. **Sample procedure SQL is a second verbatim input, parsed in the browser**; "migrating the rules" means traceability to the TRAQ model (name match plus FPM_DA_RULES rows, labelled derived), not generated TRAQ SQL, because no TRAQ-side SQL or column-level mapping for these procedures exists in the inputs.
 11. **All 14 procedures are shown, including NPA/SMA ones**; those with no TRAQ link are reported as such rather than hidden or mapped to out-of-scope tables.
 12. **`dd_export.xlsx` is consumed as CSV** (no Excel parsing in the app), shown raw until its structure is known.
-13. Open: auth model, streaming (including chat), whether DI_WORKFLOWS belongs in scope.
+13. Open: auth model, whether DI_WORKFLOWS belongs in scope.
+14. **Generic by projects (supersedes 1–3 for non-sample projects)**: the workbook is the source of truth only for the sample profile; other projects are built from uploads. All agents share one normalised model (`WorkbookModel`) behind `getWorkbook()`.
+15. **Project switch = page reload** to guarantee isolation of module caches and persisted stores; sample project keeps its legacy storage keys.
+16. **No XLSX/PDF parsing** (no dependency); such files are stored and the user exports CSV/text.
+17. **Generic rule conversion is AI-drafted and deterministically validated**; system-specific engines are profile adapters. Exports follow uploaded templates; validated export excludes anything with a blocking issue.
+18. **AI sees project content only with explicit per-project consent** (`allowAiContext`), enforced in one client wrapper.

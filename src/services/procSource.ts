@@ -1,7 +1,12 @@
 import Papa from 'papaparse';
 import { config } from '@/config';
 import { analyzeProcSql, type ProcFileInfo } from '@/domain/sqlParse';
+import { PROCEDURE_RE } from '@/domain/ingest/analyzeFile';
+import { looksLikeDdl } from '@/domain/ingest/ddl';
+import { decodeBytes } from '@/domain/ingest/format';
 import type { DdExport, ProcSource } from '@/types';
+import type { ProjectFile } from '@/types/project';
+import { loadActiveProject, onProjectDataInvalidated } from './projectData';
 
 /*
  * Loads the sample stored-procedure SQL (and optional dd_export.csv files) that sit beside the workbook.
@@ -10,14 +15,8 @@ import type { DdExport, ProcSource } from '@/types';
 
 interface Manifest { procedures: ProcFileInfo[] }
 
-/** Text from bytes: UTF-16 (with or without BOM) or UTF-8, as SQL Server Management Studio saves scripts. */
-export function decode(buf: ArrayBuffer): string {
-  const b = new Uint8Array(buf);
-  if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(b.subarray(2));
-  if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder('utf-16be').decode(b.subarray(2));
-  if (b.length > 3 && b[1] === 0 && b[3] === 0) return new TextDecoder('utf-16le').decode(b);
-  return new TextDecoder('utf-8').decode(b);
-}
+/** UTF-8 / UTF-16 text from bytes (shared with project uploads). */
+export const decode = decodeBytes;
 
 /** The dev server answers unknown paths with index.html (HTTP 200), so HTML counts as "not found". */
 async function fetchText(url: string): Promise<string | null> {
@@ -42,10 +41,24 @@ function getManifest(): Promise<Manifest> {
 }
 
 let filesCache: Promise<{ info: ProcFileInfo; sql: string }[]> | null = null;
-/** Raw text of the sample procedure files listed in manifest.json. */
+let sourcesCache: Promise<ProcSource[]> | null = null;
+const ddCache = new Map<string, Promise<DdExport>>();
+onProjectDataInvalidated(() => { filesCache = null; sourcesCache = null; ddCache.clear(); });
+
+/** Uploaded SQL that is business logic (routines, DML), not pure DDL. Read as text, never executed. */
+function projectSqlFiles(files: ProjectFile[]): { info: ProcFileInfo; sql: string }[] {
+  return files
+    .filter((f) => f.format === 'sql' && f.status === 'parsed' && (f.category === 'source' || f.category === 'business-rules') && !(looksLikeDdl(f.content) && !PROCEDURE_RE.test(f.content)))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((f) => ({ info: { name: f.name.replace(/\.[^.]+$/, ''), folder: '', file: f.name }, sql: f.content }));
+}
+
+/** Raw text of the active project's procedure files: the sample manifest for the CrisMAC -> TRAQ profile, else the uploaded SQL. */
 export function getProcSourceFiles(): Promise<{ info: ProcFileInfo; sql: string }[]> {
   if (!filesCache) {
     filesCache = (async () => {
+      const ctx = await loadActiveProject();
+      if (ctx.project.profileId !== 'crismac-traq') return projectSqlFiles(ctx.files);
       const m = await getManifest();
       return Promise.all(m.procedures.map(async (p) => {
         const sql = await fetchText(url(p.folder, p.file));
@@ -57,7 +70,6 @@ export function getProcSourceFiles(): Promise<{ info: ProcFileInfo; sql: string 
   return filesCache;
 }
 
-let sourcesCache: Promise<ProcSource[]> | null = null;
 /** Parsed procedures in execution order. */
 export function getProcSources(): Promise<ProcSource[]> {
   if (!sourcesCache) {
@@ -69,12 +81,15 @@ export function getProcSources(): Promise<ProcSource[]> {
 }
 
 const FILE = 'dd_export.csv';
-const ddCache = new Map<string, Promise<DdExport>>();
 /** The per-procedure data-dictionary export, once saved as CSV beside its xlsx. Header layout is shown as found. */
 export function getDdExport(name: string): Promise<DdExport> {
   let p = ddCache.get(name);
   if (!p) {
     p = (async () => {
+      const ctx = await loadActiveProject();
+      if (ctx.project.profileId !== 'crismac-traq') {
+        return { available: false, file: '', header: [], rows: [], note: 'Not applicable: dd_export.csv is a CrisMAC → TRAQ sample artefact. Uploaded rule templates are listed in the project files.' };
+      }
       const m = await getManifest();
       const entry = m.procedures.find((x) => x.name === name);
       if (!entry) throw new Error(`Unknown procedure ${name}`);

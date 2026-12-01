@@ -50,6 +50,7 @@ function openAiCompatible(opts: {
       need(cfg, info);
       if (opts.completeViaStream) {
         let text = '';
+        if (!self.stream) throw new GatewayError('INCOMPATIBLE', 'This provider cannot stream.', 400);
         for await (const piece of self.stream(messages, cfg)) text += piece;
         return text;
       }

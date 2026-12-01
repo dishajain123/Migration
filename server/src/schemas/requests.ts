@@ -21,6 +21,7 @@ export function parseChatRequest(b: Record<string, unknown>): ChatStreamRequest 
   });
   const out: ChatStreamRequest = { question: q, history: turns };
   if (typeof b.route === 'string') out.route = b.route.slice(0, 200);
+  if (isObj(b.systems) && typeof b.systems.source === 'string' && typeof b.systems.target === 'string') out.systems = { source: b.systems.source.slice(0, 80), target: b.systems.target.slice(0, 80) };
   if (b.provider !== undefined) {
     if (typeof b.provider !== 'string' || !isProviderId(b.provider)) throw bad('Unknown provider.');
     out.provider = b.provider;

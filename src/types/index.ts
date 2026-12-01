@@ -41,7 +41,32 @@ export interface TableDef {
   rowsInDb?: number;
   structureFrom?: string;
   banner?: string;
+  /** Declared primary key (DDL / schema upload). The CrisMac workbook states keys only in banners. */
+  primaryKey?: string[];
   columns: ColumnDef[];
+}
+
+/** A business rule from an uploaded rule list. Text is the user's, verbatim; `sheet` is the uploaded file name. */
+export interface UploadedRule {
+  id: string;
+  name: string;
+  table: string;
+  column: string;
+  expression: string;
+  description: string;
+  sheet: string;
+  rowNo: number;
+}
+
+/** A declared foreign key (DDL or a relationship file). Provenance points at the uploaded file. */
+export interface ForeignKey {
+  id: string;
+  fromTable: string;
+  fromColumn: string;
+  toTable: string;
+  toColumn: string;
+  sheet: string;
+  rowNo: number;
 }
 
 export interface MappingRow {
@@ -116,6 +141,12 @@ export interface WorkbookModel {
   decisionRows: DecisionRow[];
   sheets: SheetInfo[];
   outOfScope: string[];
+  /** Declared foreign keys from uploaded DDL; absent for the CrisMac workbook. */
+  foreignKeys?: ForeignKey[];
+  /** Business rules from uploaded rule lists (generic projects). */
+  rules?: UploadedRule[];
+  /** Known gaps for this model. Absent = the bundled CrisMac list in `domain/constants.ts`. */
+  gaps?: string[];
   loadedAt: string;
 }
 

@@ -1,6 +1,7 @@
 import { Bot, Headphones, Maximize2, Minimize2, Sparkles, Square, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, type CSSProperties, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
+import { useActiveProject } from '@/hooks/useActiveProject';
 import { usePointerDrag } from '@/hooks/usePointerDrag';
 import { cn } from '@/lib/cn';
 import { useAiStore } from '@/stores/aiStore';
@@ -58,6 +59,7 @@ function ResizeHandle({ edge }: { edge: Edge }) {
 
 export function ChatPanel({ route, onClose }: { route: string; onClose: () => void }) {
   const { messages, pending, send, retry, stop, clear } = useChatStore();
+  const project = useActiveProject();
   const overview = useAiStore((s) => s.overview);
   const active = overview?.active ?? null;
   const providerLabel = overview?.providers.find((p) => p.info.id === active?.provider)?.info.label ?? active?.provider ?? '';
@@ -133,7 +135,7 @@ export function ChatPanel({ route, onClose }: { route: string; onClose: () => vo
         {messages.length === 0 ? (
           <div className="space-y-3">
             <div className="rounded-md border border-border bg-surface p-3 text-sm">
-              <p className="font-medium">New to CrisMAC or TRAQ? Ask me anything about this migration.</p>
+              <p className="font-medium">Ask me anything about {project.sourceName} → {project.targetName}: its data models, mappings, SQL and rules.</p>
               <p className="mt-1 text-xs text-muted">
                 An AI model answers using only passages retrieved from the workbook metadata, procedure SQL, rules and project docs, and lists its sources. If something is not in them, it says so instead of guessing.
               </p>

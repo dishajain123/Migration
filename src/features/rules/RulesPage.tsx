@@ -3,7 +3,9 @@ import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AiInsightPanel } from '@/components/AiInsightPanel';
 import { InfoTip } from '@/components/InfoTip';
+import { useActiveProject } from '@/hooks/useActiveProject';
 import { ConversionWorkspace } from './conversion/ConversionWorkspace';
+import { GenericConversion } from './generic/GenericConversion';
 import { DdMigration } from './conversion/DdMigration';
 import { MissingColumns } from './conversion/MissingColumns';
 import { AsyncView, Badge, Button, Card, CardHeader, DataTable, Input, OriginBadge, PageHeader, Select, Stat, Tabs } from '@/components/ui';
@@ -12,35 +14,55 @@ import { services } from '@/services';
 import { selectReviewedMappings, useReviewStore } from '@/stores/reviewStore';
 import type { BusinessRule, RuleKind, Severity, ValidationResult } from '@/types';
 
-type Tab = 'convert' | 'migrate' | 'gaps' | 'rules' | 'validation';
-const TABS: Tab[] = ['convert', 'migrate', 'gaps', 'rules', 'validation'];
+type Tab = 'convert' | 'migrate' | 'gaps' | 'rules' | 'validation' | 'project-convert';
+/** The CrisMAC -> TRAQ tabs are that profile's adapter; every other project uses the generic conversion tab. */
+const PROFILE_TABS: Tab[] = ['convert', 'migrate', 'gaps', 'rules', 'validation'];
+const GENERIC_TABS: Tab[] = ['project-convert', 'rules', 'validation'];
 const KINDS: RuleKind[] = ['mandatory', 'constant', 'default', 'transform', 'constraint', 'derivation'];
 const sevTone: Record<Severity, 'ok' | 'warn' | 'bad'> = { pass: 'ok', warn: 'warn', fail: 'bad' };
 
 export function RulesPage() {
   const [params, setParams] = useSearchParams();
+  const project = useActiveProject();
+  const profile = project.builtIn;
+  const allowed = profile ? PROFILE_TABS : GENERIC_TABS;
   const fromUrl = params.get('tab') as Tab | null;
-  const tab: Tab = fromUrl && TABS.includes(fromUrl) ? fromUrl : 'convert';
+  const tab: Tab = fromUrl && allowed.includes(fromUrl) ? fromUrl : allowed[0];
   const setTab = (t: Tab) => setParams((p) => { const n = new URLSearchParams(p); n.set('tab', t); return n; }, { replace: true });
+  const { sourceName, targetName } = project;
+  if (!project.loaded) return <p className="text-sm text-muted" role="status">Loading project…</p>;
   return (
     <div>
       <PageHeader
-        title="Agent 5 · Business Rule Generator & Validator"
-        description="Migrate CrisMac business rules to TRAQ: upload stored procedures, map their columns through Agent 4, review the generated TRAQ rules and export them in TRAQ's Excel/CSV format. The other tabs list the rules documented in the workbook and run validation checks."
+        title="Agent 5 · Rule Conversion & Validation"
+        description={profile
+          ? "Migrate CrisMac business rules to TRAQ: upload stored procedures, map their columns through Agent 4, review the generated TRAQ rules and export them in TRAQ's Excel/CSV format. The other tabs list the rules documented in the workbook and run validation checks."
+          : `Convert ${sourceName} business logic to ${targetName}: rules come from your uploaded SQL and rule lists, columns resolve through approved mappings, and every expression is validated against the ${targetName} data model before export.`}
         right={<InfoTip title="About Agent 5" align="right">
-          <span><b>CrisMac SQL → TRAQ rules:</b> CrisMac keeps business rules in SQL procedures, TRAQ keeps them as derived-attribute rules in Excel/CSV. This tab converts one into the other using the approved mappings.</span>
-          <span><b>Workbook rules:</b> rules extracted from the workbook (NOT NULL flags, constants, defaults, derivations, Derived Attribute rules).</span>
+          {profile ? (
+            <span><b>CrisMac SQL → TRAQ rules:</b> CrisMac keeps business rules in SQL procedures, TRAQ keeps them as derived-attribute rules in Excel/CSV. This tab converts one into the other using the approved mappings.</span>
+          ) : (
+            <span><b>Convert rules:</b> source logic is shown verbatim. The AI proposes {targetName} expressions from the project's syntax notes and uploaded specifications; invalid ones are dropped and none is approved for you.</span>
+          )}
+          <span><b>{profile ? 'Workbook rules' : 'Rules'}:</b> rules extracted from the {profile ? 'workbook' : 'uploaded metadata'} (NOT NULL flags, constants, defaults, derivations{profile ? ', Derived Attribute rules' : ' and uploaded rule lists'}).</span>
           <span><b>Validation:</b> metadata checks over the mappings, including the ones you approved in Agent 4.</span>
         </InfoTip>}
       />
-      <Tabs<Tab> value={tab} onChange={setTab} tabs={[
+      <Tabs<Tab> value={tab} onChange={setTab} tabs={profile ? [
         { id: 'convert', label: 'CrisMac SQL → TRAQ rules' },
         { id: 'migrate', label: 'Corrected rules → TRAQ names' },
         { id: 'gaps', label: 'Missing in TRAQ' },
         { id: 'rules', label: 'Workbook rules' },
         { id: 'validation', label: 'Validation' },
+      ] : [
+        { id: 'project-convert', label: `${sourceName} → ${targetName} rules` },
+        { id: 'rules', label: 'Rules' },
+        { id: 'validation', label: 'Validation' },
       ]} />
-      <div key={tab} className="anim-fade mt-3">{tab === 'convert' ? <ConversionWorkspace /> : tab === 'migrate' ? <DdMigration /> : tab === 'gaps' ? <MissingColumns /> : tab === 'rules' ? <Rules /> : <Validation />}</div>
+      <div key={tab} className="anim-fade mt-3">
+        {tab === 'convert' ? <ConversionWorkspace /> : tab === 'migrate' ? <DdMigration /> : tab === 'gaps' ? <MissingColumns />
+          : tab === 'project-convert' ? <GenericConversion /> : tab === 'rules' ? <Rules /> : <Validation />}
+      </div>
     </div>
   );
 }

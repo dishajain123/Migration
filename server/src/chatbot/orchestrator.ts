@@ -41,7 +41,7 @@ export class ChatOrchestrator {
       return;
     }
 
-    const messages = buildChatMessages({ question: req.question, history: req.history, passages: out.passages, route: req.route, smalltalk: out.intent === 'smalltalk' });
+    const messages = buildChatMessages({ question: req.question, history: req.history, passages: out.passages, route: req.route, smalltalk: out.intent === 'smalltalk', systems: req.systems });
     const s = this.gateway.openStream(uid, { messages, temperature: 0.2, maxTokens: 4096, agent: 'chatbot', provider: req.provider, model: req.model }, signal);
     yield meta;
     let full = '';

@@ -1,4 +1,5 @@
 import type { ApiResult, KnowledgeChunk } from '@/types';
+import { getActiveProjectId, isSampleProject } from './activeProject';
 import type { MappingDecisionRecord } from '@/types/decisions';
 import type { JobCreateRequest, JobView } from '@/types/jobs';
 import type {
@@ -41,6 +42,14 @@ export interface AiGatewayClient {
 // The signed-in user id is supplied by the auth layer (see stores/authStore.ts) so services never import stores.
 let userIdProvider: () => string | null = () => null;
 export function setUserIdProvider(fn: () => string | null) { userIdProvider = fn; }
+export function currentUserId(): string | null { return userIdProvider(); }
+
+/** Headers for every gateway call; X-Project scopes stored decisions to the active migration project (none for the sample). */
+function projectHeaders(uid: string): Record<string, string> {
+  const h: Record<string, string> = { 'Content-Type': 'application/json', 'X-Demo-User': uid };
+  if (!isSampleProject()) h['X-Project'] = getActiveProjectId();
+  return h;
+}
 
 export function createAiGatewayClient(getUserId: () => string | null): AiGatewayClient {
   async function call<T>(method: string, path: string, body?: unknown): Promise<ApiResult<T>> {
@@ -50,7 +59,7 @@ export function createAiGatewayClient(getUserId: () => string | null): AiGateway
     if (!uid) return fail('UNAUTHENTICATED', 'Sign in first.');
     try {
       const res = await fetch(`${BASE}${path}`, {
-        method, headers: { 'Content-Type': 'application/json', 'X-Demo-User': uid }, body: body === undefined ? undefined : JSON.stringify(body),
+        method, headers: projectHeaders(uid), body: body === undefined ? undefined : JSON.stringify(body),
       });
       const text = await res.text();
       try { return JSON.parse(text) as ApiResult<T>; }

@@ -56,11 +56,11 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       sx={{
         gap: '6px', borderRadius: '6px', fontSize: 14, fontWeight: 500, lineHeight: 1.25, whiteSpace: 'nowrap',
         transition: 'transform 140ms ease, background-color 140ms ease, opacity 140ms ease, box-shadow 140ms ease',
-        '&:hover': { transform: 'translateY(-1px)' },
         '&:active': { transform: 'translateY(0) scale(0.96)' },
         '&.Mui-disabled': { opacity: 0.5, pointerEvents: 'none', color: 'inherit' },
         '&:focus-visible': { outline: '2px solid var(--primary)', outlineOffset: 1 },
         ...variantSx[variant],
+        '&:hover': { transform: 'translateY(-1px)', ...variantSx[variant]['&:hover'] },
         ...sizeSx[size],
       }}
       {...p}

@@ -1,6 +1,7 @@
 import { ArrowRight } from 'lucide-react';
 import { useState } from 'react';
 import { AsyncView, Badge, Button, Card, CardHeader, Input, Select } from '@/components/ui';
+import { useActiveProject } from '@/hooks/useActiveProject';
 import { useAsync } from '@/hooks/useAsync';
 import { services } from '@/services';
 import { useReviewStore } from '@/stores/reviewStore';
@@ -12,6 +13,7 @@ import { useReviewStore } from '@/stores/reviewStore';
 export function SourceColumnMapper({ sourceTable, sourceColumn, onDone, onOpenTable }: {
   sourceTable: string; sourceColumn: string; onDone: () => void; onOpenTable: (table: string) => void;
 }) {
+  const names = useActiveProject();
   const tables = useAsync(() => services.mapping.listAllTables(), []);
   const traqNames = useAsync(() => services.dataModel.listTables({ system: 'TRAQ' }), []);
   const manual = useReviewStore((s) => s.manualMappings);
@@ -25,7 +27,7 @@ export function SourceColumnMapper({ sourceTable, sourceColumn, onDone, onOpenTa
 
   return (
     <Card className="mb-4 border-primary">
-      <CardHeader title="Map a CrisMac column to TRAQ" subtitle="The source column is filled in; choose where it goes in TRAQ" right={<Button size="sm" variant="ghost" onClick={onDone}>Close</Button>} />
+      <CardHeader title={`Map a ${names.sourceName} column to ${names.targetName}`} subtitle={`The source column is filled in; choose where it goes in ${names.targetName}`} right={<Button size="sm" variant="ghost" onClick={onDone}>Close</Button>} />
       <AsyncView state={tables}>
         {(all) => {
           const allowed = new Set((traqNames.data ?? []).map((t) => t.name));
@@ -62,12 +64,12 @@ export function SourceColumnMapper({ sourceTable, sourceColumn, onDone, onOpenTa
               </div>
               <div className="space-y-2">
                 <div className="flex items-center gap-1.5 text-xs font-medium">Target (choose) <ArrowRight size={12} className="text-muted" /></div>
-                <Select value={table} onChange={(e) => { setTable(e.target.value); setColumn(''); setSaved(''); }} aria-label="TRAQ table" className="w-full" disabled={traqNames.status === 'loading'}>
-                  <option value="">{traqNames.status === 'loading' ? 'Loading tables...' : 'TRAQ table...'}</option>
+                <Select value={table} onChange={(e) => { setTable(e.target.value); setColumn(''); setSaved(''); }} aria-label={`${names.targetName} table`} className="w-full" disabled={traqNames.status === 'loading'}>
+                  <option value="">{traqNames.status === 'loading' ? 'Loading tables...' : `${names.targetName} table...`}</option>
                   {traq.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
                 </Select>
-                <Select value={column} onChange={(e) => { setColumn(e.target.value); setSaved(''); }} aria-label="TRAQ column" className="w-full" disabled={!table}>
-                  <option value="">TRAQ column...</option>
+                <Select value={column} onChange={(e) => { setColumn(e.target.value); setSaved(''); }} aria-label={`${names.targetName} column`} className="w-full" disabled={!table}>
+                  <option value="">{names.targetName} column...</option>
                   {cols.map((c) => <option key={c.name} value={c.name}>{c.name} ({c.dataType || '?'})</option>)}
                 </Select>
                 <Input placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} className="w-full" aria-label="Note" />

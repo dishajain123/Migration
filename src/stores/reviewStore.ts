@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { services } from '@/services';
+import { scopedKey } from '@/services/activeProject';
 import type { ManualMapping, ReviewDecision, ReviewedMapping, RuleApproval } from '@/types';
 import type { MappingDecisionRecord } from '@/types/decisions';
 import type { SuggestionProvenance } from '@/types/profile';
@@ -95,7 +96,7 @@ export const useReviewStore = create<ReviewState>()(
       },
       reset() { set({ ...initial }); },
     }),
-    { name: 'crismac-traq-review-v1', partialize: (s) => ({ mappingDecisions: s.mappingDecisions, manualMappings: s.manualMappings, ruleDecisions: s.ruleDecisions, approvals: s.approvals, proceduresAnalysed: s.proceduresAnalysed }) },
+    { name: scopedKey('crismac-traq-review-v1'), partialize: (s) => ({ mappingDecisions: s.mappingDecisions, manualMappings: s.manualMappings, ruleDecisions: s.ruleDecisions, approvals: s.approvals, proceduresAnalysed: s.proceduresAnalysed }) },
   ),
 );
 

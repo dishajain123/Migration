@@ -21,7 +21,7 @@ export const mockDataModel: DataModelService = {
         columns: m.tables.reduce((a, t) => a + t.columns.length, 0),
         mappings: m.mappings.length,
       },
-      gaps: KNOWN_GAPS,
+      gaps: m.gaps ?? KNOWN_GAPS,
     };
   }, { simulated: false, note: NOTE }),
 
@@ -53,8 +53,9 @@ export const mockDataModel: DataModelService = {
     }
     if (t.rowsInDb !== undefined) notes.push(`Index reports ${t.rowsInDb.toLocaleString()} row(s) in DB.`);
     if (t.columns.length === 0) notes.push('No column list is provided in the workbook for this table.');
-    if (parsePrimaryKey(t.banner ?? '').length === 0) notes.push('No primary key is stated in the workbook for this table.');
-    return { table: summarizeTable(m, t), banner: t.banner ?? '', primaryKey: parsePrimaryKey(t.banner ?? ''), columns, notes };
+    const primaryKey = t.primaryKey?.length ? t.primaryKey : parsePrimaryKey(t.banner ?? '');
+    if (primaryKey.length === 0) notes.push('No primary key is stated in the uploaded metadata for this table.');
+    return { table: summarizeTable(m, t), banner: t.banner ?? '', primaryKey, columns, notes };
   }, { simulated: false, note: NOTE }),
 
   getRelationships: (table) => respond(async () => relationshipsFor(await getWorkbook(), table), {

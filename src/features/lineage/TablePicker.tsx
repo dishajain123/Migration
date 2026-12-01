@@ -2,6 +2,7 @@ import { Search, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Badge, Button, Card, CardHeader, Input, Select } from '@/components/ui';
 import { InfoTip } from '@/components/InfoTip';
+import { useActiveProject } from '@/hooks/useActiveProject';
 import { cn } from '@/lib/cn';
 import type { CatalogEntry } from '@/types';
 import { LAYER_COLOR, LAYER_LABEL } from './flowStyle';
@@ -10,6 +11,7 @@ import { LAYER_COLOR, LAYER_LABEL } from './flowStyle';
 export function TablePicker({ catalog, selected, onChange }: {
   catalog: CatalogEntry[]; selected: string[]; onChange: (next: string[]) => void;
 }) {
+  const names = useActiveProject();
   const [query, setQuery] = useState('');
   const [layer, setLayer] = useState('');
   const [system, setSystem] = useState('');
@@ -44,9 +46,9 @@ export function TablePicker({ catalog, selected, onChange }: {
             {layers.map((l) => <option key={l} value={l}>{LAYER_LABEL[l] ?? l}</option>)}
           </Select>
           <Select value={system} onChange={(e) => setSystem(e.target.value)} aria-label="Filter by system" className="min-w-0 flex-1">
-            <option value="">CrisMac and TRAQ</option>
-            <option value="CrisMac">CrisMac only</option>
-            <option value="TRAQ">TRAQ only</option>
+            <option value="">{names.sourceName} and {names.targetName}</option>
+            <option value="CrisMac">{names.sourceName} only</option>
+            <option value="TRAQ">{names.targetName} only</option>
           </Select>
         </div>
         {selected.length > 0 && (

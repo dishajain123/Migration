@@ -1,6 +1,7 @@
 import type { ApiResult } from '@/types';
 import type { AiGatewayClient } from '../aiGateway';
 import type { AssistantService, ChatService } from '../types';
+import { loadActiveProject } from '../projectData';
 import { getKnowledge } from './knowledgeSource';
 
 const fail = (code: string, message: string): ApiResult<never> => ({ data: null, meta: { simulated: false, requestId: '', latencyMs: 0 }, error: { code, message } });
@@ -25,8 +26,10 @@ export function createAssistant(gateway: AiGatewayClient, suggestions: ChatServi
     async askStream(req, onEvent, opts) {
       const blocked = await ensureKnowledge();
       if (blocked) return blocked;
+      const ctx = await loadActiveProject().catch(() => null);
       return gateway.chatStream({
         question: req.question, history: req.history, route: req.route,
+        systems: ctx ? { source: ctx.project.source.name, target: ctx.project.target.name } : undefined,
         provider: opts?.override?.provider, model: opts?.override?.model,
       }, onEvent, opts?.signal);
     },

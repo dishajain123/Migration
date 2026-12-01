@@ -99,7 +99,7 @@ export interface AiInsight {
 export type GatewayErrorCode =
   | 'UNAUTHENTICATED' | 'NOT_CONFIGURED' | 'MISSING_KEY' | 'INVALID_KEY' | 'PERMISSION_DENIED' | 'RATE_LIMITED'
   | 'QUOTA_EXHAUSTED' | 'SERVER_ERROR' | 'TIMEOUT' | 'INCOMPATIBLE' | 'MODEL_NOT_FOUND' | 'UNREACHABLE' | 'BAD_REQUEST'
-  | 'PROVIDER_ERROR'
+  | 'PROVIDER_ERROR' | 'NOT_FOUND'
   /** Guardrails rejected the message before it was sent to the model (prompt injection, secrets, destructive SQL intent). */
   | 'BLOCKED_INPUT'
   /** Guardrails withheld the model's answer (e.g. a leaked credential near the start of the response). */
@@ -112,6 +112,8 @@ export interface ChatStreamRequest {
   /** Prior turns, oldest first. The client keeps the conversation, so a retry after a rate limit reuses it unchanged. */
   history: ChatStreamTurn[];
   route?: string;
+  /** Names of the active project's systems, so the assistant speaks about the right migration. */
+  systems?: { source: string; target: string };
   provider?: ProviderId;
   model?: string;
 }

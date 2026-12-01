@@ -4,6 +4,7 @@ import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer,
 import { InfoTip } from '@/components/InfoTip';
 import { AsyncView, Badge, Card, CardHeader, OriginBadge, PageHeader, Progress, SimulatedBadge, Stat } from '@/components/ui';
 import { computeReadiness } from '@/domain/dashboard';
+import { useActiveProject } from '@/hooks/useActiveProject';
 import { useAsync } from '@/hooks/useAsync';
 import { services } from '@/services';
 import { useReviewStore } from '@/stores/reviewStore';
@@ -12,6 +13,7 @@ const tip = { contentStyle: { background: 'var(--surface)', border: '1px solid v
 
 export function DashboardPage() {
   const state = useAsync(() => services.dashboard.getSummary(), []);
+  const project = useActiveProject();
   const mappingDecisions = useReviewStore((s) => s.mappingDecisions);
   const manual = useReviewStore((s) => s.manualMappings);
   const ruleDecisions = useReviewStore((s) => s.ruleDecisions);
@@ -41,7 +43,7 @@ export function DashboardPage() {
           const vTotal = s.validation.pass + s.validation.warn + s.validation.fail;
           const lowest = s.coverage.byTable.slice(0, 12);
           const steps = [
-            { to: '/data-model', label: 'Understand data models', done: s.tables.total > 0, detail: `${s.tables.traq} TRAQ + ${s.tables.source} source tables` },
+            { to: '/data-model', label: 'Understand data models', done: s.tables.total > 0, detail: `${s.tables.traq} ${project.targetName} + ${s.tables.source} ${project.sourceName} tables` },
             { to: '/lineage', label: 'Trace lineage', done: s.mappings.feeding > 0, detail: `${s.mappings.feeding.toLocaleString()} feeding mappings` },
             { to: '/procedures', label: 'Analyse procedures', done: analysed > 0, detail: `${analysed}/${s.procedures.total} marked analysed` },
             { to: '/mapping', label: 'Review mappings', done: decided + manual.length > 0, detail: `${decided}/${s.suggestions} suggestions decided` },
@@ -50,14 +52,14 @@ export function DashboardPage() {
           return (
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <Stat label="Tables in scope" value={s.tables.total} hint={`${s.tables.traq} TRAQ / ${s.tables.source} source feeds`} tag={<Badge tone="ok">Workbook</Badge>} />
+                <Stat label="Tables in scope" value={s.tables.total} hint={`${s.tables.traq} ${project.targetName} / ${s.tables.source} ${project.sourceName}`} tag={<Badge tone="ok">Workbook</Badge>} />
                 <Stat label="Documented mappings" value={s.mappings.total.toLocaleString()} hint={`${s.mappings.feeding.toLocaleString()} feed a target column`} tag={<Badge tone="ok">Workbook</Badge>} />
                 <Stat label="Column coverage" value={`${s.coverage.pct}%`} hint={`${s.coverage.fed.toLocaleString()} of ${s.coverage.total.toLocaleString()} load-path columns fed`} tag={<Badge tone="ok">Workbook</Badge>} />
                 <Stat label="Pending reviews" value={pendingReviews.toLocaleString()} hint="Mapping suggestions awaiting a decision" tag={<SimulatedBadge />} />
                 <Stat label="Procedures catalogued" value={s.procedures.total} hint={`${analysed} marked analysed (by you)`} tag={<Badge tone="info">User-tracked</Badge>} />
                 <Stat label="Business rules" value={s.rules.total.toLocaleString()} hint={`${rulesDecided} approved/rejected`} tag={<Badge tone="ok">Workbook</Badge>} />
                 <Stat label="Validation" value={`${s.validation.pass}/${vTotal}`} hint={`${s.validation.warn} warnings, ${s.validation.fail} failures`} tag={<Badge tone="ok">Deterministic</Badge>} />
-                <Stat label="Unresolved decisions" value={s.unresolvedDecisions.toLocaleString()} hint={`of ${s.unmappedSource.toLocaleString()} source columns with no TRAQ target`} tag={<Badge tone="ok">Workbook</Badge>} />
+                <Stat label="Unresolved decisions" value={s.unresolvedDecisions.toLocaleString()} hint={`of ${s.unmappedSource.toLocaleString()} ${project.sourceName} columns with no ${project.targetName} target`} tag={<Badge tone="ok">Workbook</Badge>} />
               </div>
 
               <div className="grid gap-4 lg:grid-cols-3">

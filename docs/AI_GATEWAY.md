@@ -65,6 +65,13 @@ All require the `X-Demo-User` header like the rest of the gateway. See docs/MAPP
 - `GET /gateway/mapping-decisions`, `PUT /gateway/mapping-decisions` (one record), `DELETE /gateway/mapping-decisions/:id`: human approve/reject decisions per user, stored in `server/.data/mapping-decisions.json` (no secrets). Approved ones feed few-shot context; `npm run eval:mapping -- --decisions=server/.data/mapping-decisions.json` evaluates against them.
 - `POST /gateway/jobs` `{ kind, label?, items: [{ id, request }] }`, `GET /gateway/jobs`, `GET /gateway/jobs/:id`, `DELETE /gateway/jobs/:id` (cancel): async bulk completion jobs (`server/src/jobs/jobRunner.ts`), max 50 items, concurrency 2, 3 active jobs per user, in memory, kept 1 h after finishing. After a `RATE_LIMITED` item the rest are marked failed (never retried or switched to another model automatically). The browser parses and validates each result.
 
+## Migration projects
+All require `X-Demo-User`. Stored per user in `server/.data/projects/<user>/<projectId>.json` (git-ignored; originals of uploaded files kept; content is data and is never executed). Types: `src/types/project.ts`; store: `server/src/projects/projectStore.ts`.
+- `GET /gateway/projects`, `POST /gateway/projects` (create), `GET|PUT|DELETE /gateway/projects/:id`, `GET /gateway/projects/:id/bundle` (project + all files with content).
+- `POST /gateway/projects/:id/files` (add), `PUT .../files/:fileId` (replace/update after parsing or column configuration), `GET`/`DELETE .../files/:fileId`. Limits: 50 projects/user, 200 files/project, ~12 MB encoded content per file; a different file with an existing name is rejected (409).
+- `X-Project: <id>` on gateway calls scopes `mapping-decisions` to the project (omitted for the bundled sample). Chat requests may carry `systems: { source, target }` so the assistant prompt names the project's systems.
+- AI consent: project content is sent to a provider only when the project's `allowAiContext` is on (client wrapper `src/services/aiConsent.ts`; the gateway itself does not know project content except knowledge chunks the client chose to push).
+
 ## Demo auth (not real security)
 `src/auth/authService.ts` accepts any credentials; the session (no password) lives in sessionStorage; `RequireAuth` guards routes. The gateway identifies users by the `X-Demo-User` header, which anyone on localhost can forge: it is bound to loopback only. Replace `authService` and `resolveUser` (server/src/app.ts) for real auth.
 

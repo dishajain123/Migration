@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { services } from '@/services';
+import { scopedKey } from '@/services/activeProject';
 import type { ChatMessage, ChatTurn } from '@/types';
 import type { ChatStreamEvent } from '@/types/ai';
 import { withRateLimitRecovery } from './rateLimitStore';
@@ -88,7 +89,7 @@ export const useChatStore = create<ChatState>()(
       };
     },
     {
-      name: 'crismac-traq-chat',
+      name: scopedKey('crismac-traq-chat'),
       storage: createJSONStorage(() => sessionStorage),
       // A reload cannot resume a stream: persisted messages are always complete.
       partialize: (s) => ({ open: s.open, messages: s.messages.map((m) => (m.streaming ? { ...m, streaming: false } : m)) }),

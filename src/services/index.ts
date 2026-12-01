@@ -1,5 +1,6 @@
 import { config } from '@/config';
 import { aiGateway } from './aiGateway';
+import { withProjectConsent } from './aiConsent';
 import { createAgentAi } from './ai/agentAi';
 import { createMappingJobs } from './ai/mappingJobs';
 import { createDecisionService } from './decisions';
@@ -30,10 +31,13 @@ const agents: Agents = config.useMocks
  */
 const decisions = createDecisionService(aiGateway);
 
+// AI features read project content, so they go through the consent guard (see aiConsent.ts).
+const guardedGateway = withProjectConsent(aiGateway);
+
 export const services: Services = {
   ...agents,
   decisions,
-  ai: createAgentAi(agents, aiGateway, decisions),
-  jobs: createMappingJobs(agents, aiGateway, decisions),
-  assistant: createAssistant(aiGateway, agents.chat),
+  ai: createAgentAi(agents, guardedGateway, decisions),
+  jobs: createMappingJobs(agents, guardedGateway, decisions),
+  assistant: createAssistant(guardedGateway, agents.chat),
 };

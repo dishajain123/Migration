@@ -25,13 +25,18 @@ function tally<T>(items: T[], key: (x: T) => string): [string, number][] {
 }
 const typesText = (items: MappingRow[]) => tally(items, (m) => m.mapType || 'UNSPECIFIED').map(([k, v]) => `${k} ${num(v)}`).join(', ');
 const NOT_PROVIDED = 'Not provided in workbook';
+/** Names of the two systems for the knowledge being built. `buildKnowledge` sets it; the bundled sample keeps CrisMac / TRAQ. */
+let N = { source: 'CrisMac', target: 'TRAQ', sample: true };
+const RULE_SHEET_LABEL = () => (N.sample ? 'FPM_DA_RULES' : 'documented rule');
 
 function tableChunks(model: WorkbookModel): KnowledgeChunk[] {
   return model.tables.map((t) => {
     const s = summarizeTable(model, t);
     const pk = parsePrimaryKey(t.banner ?? '');
     const lines = [
-      `**${t.name}** is a ${t.system === 'TRAQ' ? 'TRAQ target table' : 'CrisMac source table'} in the ${t.layer} layer.`,
+      N.sample
+        ? `**${t.name}** is a ${t.system === 'TRAQ' ? 'TRAQ target table' : 'CrisMac source table'} in the ${t.layer} layer.`
+        : `**${t.name}** is a ${t.system === 'TRAQ' ? `${N.target} (target)` : `${N.source} (source)`} table.`,
       ...(t.sheet ? [`- Workbook sheet: ${t.sheet}.`] : []),
       `- Columns: ${num(t.columns.length)} listed${t.declaredColumns !== undefined && t.declaredColumns !== t.columns.length ? ` (the workbook declares ${num(t.declaredColumns)})` : ''}.`,
       ...(t.system === 'TRAQ' ? [`- ${num(s.fedColumns)} of ${num(t.columns.length)} listed columns are fed by a documented mapping.`] : []),
@@ -62,7 +67,7 @@ function columnChunks(model: WorkbookModel): KnowledgeChunk[] {
       const feeds = bySource.get(key) ?? [];
       const nullTxt = c.nullable === false ? 'mandatory (NOT NULL)' : c.nullable === true ? 'nullable' : 'nullability not stated';
       const lines = [`**${t.name}.${c.name}** - ${c.dataType || 'data type not stated'}; ${nullTxt}.`];
-      if (c.traqOnly) lines.push('- Listed in the workbook as having no CrisMac source.');
+      if (c.traqOnly) lines.push(`- Listed in the workbook as having no ${N.source} source.`);
       if (fedBy.length) lines.push(`- Fed by: ${fedBy.slice(0, 3).map((m) => `${m.sourceTable || '?'}.${m.sourceColumn || '?'} (${m.mapType || 'type not stated'})`).join('; ')}${fedBy.length > 3 ? ` (+${fedBy.length - 3} more)` : ''}.`);
       else if (t.system === 'TRAQ' && !c.traqOnly) lines.push('- No mapping row for this column was found in the workbook.');
       if (feeds.length) lines.push(`- Feeds: ${feeds.slice(0, 3).map((m) => `${m.targetTable || '?'}.${m.targetColumn || '?'} (${m.mapType || 'type not stated'})`).join('; ')}${feeds.length > 3 ? ` (+${feeds.length - 3} more)` : ''}.`);
@@ -90,9 +95,9 @@ function unmappedChunks(model: WorkbookModel): KnowledgeChunk[] {
     const [sheet, table] = k.split('|');
     const unresolved = rows.filter((r) => !r.decision.trim()).length;
     return {
-      id: `unmapped:${k}`, kind: 'mapping' as const, title: `CrisMac columns with no TRAQ target: ${table || sheet}`,
+      id: `unmapped:${k}`, kind: 'mapping' as const, title: `${N.source} columns with no ${N.target} target: ${table || sheet}`,
       text: [
-        `**${table || sheet}** has ${plural(rows.length, 'CrisMac column')} with no TRAQ target (sheet ${sheet}).`,
+        `**${table || sheet}** has ${plural(rows.length, `${N.source} column`)} with no ${N.target} target (${N.sample ? 'sheet' : 'file'} ${sheet}).`,
         `- Decision recorded: ${num(rows.length - unresolved)}; blank (unresolved): ${num(unresolved)}.`,
         `- Examples: ${list(rows.map((r) => r.column), 8)}.`,
       ].join('\n'),
@@ -178,15 +183,15 @@ function procSourceChunks(procs: ProcSource[], traces: ProcTrace[]): KnowledgeCh
     out.push({
       id: `procsrc:${p.name}`, kind: 'procedure', title: `PRO.${p.name} (source SQL)`,
       text: [
-        `**PRO.${p.name}** is a sample CrisMac stored procedure, stage ${p.stage || 'not stated'} in the execution order (${num(p.lineCount)} lines, ${plural(real.length, 'statement')}).`,
+        `**PRO.${p.name}** is a ${N.sample ? 'sample ' : ''}${N.source} stored procedure, stage ${p.stage || 'not stated'} in the execution order (${num(p.lineCount)} lines, ${plural(real.length, 'statement')}).`,
         ...(p.descriptions.length ? [`- Description in its header: ${clip(p.descriptions.join(' / '), 260)}`] : []),
         ...(p.params.length ? [`- Parameters: ${p.params.map((x) => `${x.name} ${x.type}`).join(', ')}.`] : []),
         `- Writes: ${p.tablesWritten.length ? list(p.tablesWritten.map((w) => `${w.table} (${w.columns.length} columns)`), 8) : 'no permanent or working tables'}.`,
         `- Reads: ${p.tablesRead.length ? list(p.tablesRead, 10) : 'none'}.`,
         ...(p.calls.length ? [`- Calls: ${list(p.calls, 8)}.`] : []),
         ...(t ? [t.status === 'traceable'
-          ? `- TRAQ link: ${plural(t.links.length, 'written column')} match TRAQ column names and ${plural(t.daRules.length, 'FPM_DA_RULES row')} relate to it (name matching, not a translation).`
-          : '- TRAQ link: none documented. No written column or FPM_DA_RULES row ties it to a TRAQ column; its outputs may belong to tables outside the migration scope.'] : []),
+          ? `- ${N.target} link: ${plural(t.links.length, 'written column')} match ${N.target} column names and ${plural(t.daRules.length, `${RULE_SHEET_LABEL()} row`)} relate to it (name matching, not a translation).`
+          : `- ${N.target} link: none documented. No written column or ${RULE_SHEET_LABEL()} row ties it to a ${N.target} column; its outputs may belong to tables outside the migration scope.`] : []),
         `- ${plural(p.changeLog.length, 'dated change comment')} and ${plural(p.testCases.length, 'named test scenario')} in the source. Full SQL is on the Source procedures tab.`,
       ].join('\n'),
       keywords: ['procedure', 'stored procedure', 'sql', 'source', 'logic', 'business logic', 'stage', 'asset classification', 'npa'],
@@ -226,7 +231,7 @@ function procSourceChunks(procs: ProcSource[], traces: ProcTrace[]): KnowledgeCh
         id: `procsrc:${p.name}:col:${k}`, kind: 'procedure', title: `${k} in PRO.${p.name}`,
         text: [
           `**${k}** is assigned by PRO.${p.name} in ${plural(e.steps.length, 'statement')}:`, ...lines, ...(e.steps.length > 3 ? [`- (+${e.steps.length - 3} more)`] : []),
-          ...(links.length ? [`- TRAQ column with the same name: ${list(links.map((l) => `${l.traqTable}.${l.traqColumn}`), 4)}.`] : []),
+          ...(links.length ? [`- ${N.target} column with the same name:${list(links.map((l) => `${l.traqTable}.${l.traqColumn}`), 4)}.`] : []),
         ].join('\n'),
         keywords: ['assigned', 'set', 'expression', 'logic', 'column', 'derivation'], entities: [e.column, k, `PRO.${p.name}`.toUpperCase()],
         origin: 'workbook', sources: [src(`${k} (PRO.${p.name})`, e.steps[0].lineStart), ...links.slice(0, 1).map((l): SourceRef => ({ kind: 'column', label: `${l.traqTable}.${l.traqColumn}`, route: '/data-model' }))],
@@ -235,10 +240,10 @@ function procSourceChunks(procs: ProcSource[], traces: ProcTrace[]): KnowledgeCh
   }
   if (procs.length) {
     out.push({
-      id: 'procsrc:overview', kind: 'procedure', title: 'Sample source procedures (SQL provided)',
+      id: 'procsrc:overview', kind: 'procedure', title: N.sample ? 'Sample source procedures (SQL provided)' : 'Uploaded source procedures (SQL provided)',
       text: [
-        `${plural(procs.length, 'sample CrisMac stored procedure')} are supplied with SQL beside the workbook, in execution order: ${procs.map((p) => `${p.stage} ${p.name}`).join('; ')}.`,
-        `- ${plural(traces.filter((t) => t.status === 'traceable').length, 'procedure')} can be tied to TRAQ columns or FPM_DA_RULES rows by name; the others have no documented TRAQ target.`,
+        `${plural(procs.length, `${N.sample ? 'sample ' : ''}${N.source} stored procedure`)} ${N.sample ? 'are supplied with SQL beside the workbook' : 'were uploaded with their SQL'}, in execution order: ${procs.map((p) => `${p.stage} ${p.name}`.trim()).join('; ')}.`,
+        `- ${plural(traces.filter((t) => t.status === 'traceable').length, 'procedure')} can be tied to ${N.target} columns or ${RULE_SHEET_LABEL()} rows by name; the others have no documented ${N.target} target.`,
         '- Use the Source procedures tab on the Procedure Analyzer to read each statement, the columns it assigns and the conditions around it.',
       ].join('\n'),
       keywords: ['procedures', 'stored procedures', 'sql provided', 'how many procedures', 'execution order', 'sample', 'asset classification', 'npa', 'sma'], entities: [], origin: 'workbook',
@@ -354,6 +359,43 @@ function relationshipChunks(model: WorkbookModel): KnowledgeChunk[] {
     keywords: ['relationship', 'foreign key', 'join', 'lookup', 'dimension', 'related'], entities: [t], origin: 'derived' as const,
     sources: [{ kind: 'relationship' as const, label: `Relationships: ${t}`, sheet: rs[0].sheet, rowNo: rs[0].rowNo, route: '/data-model' }],
   }));
+}
+
+/** Scope, gaps and system overview for an uploaded (non-sample) project. Everything comes from the uploaded files. */
+function projectOverviewChunks(model: WorkbookModel, extras: { objectives?: string; sourceTech?: string; targetTech?: string }): KnowledgeChunk[] {
+  const tgt = model.tables.filter((t) => t.system === 'TRAQ');
+  const src = model.tables.filter((t) => t.system === 'CrisMac');
+  const files = model.sheets;
+  const gaps = model.gaps ?? [];
+  const tech = (t?: string) => (t ? ` (${t})` : '');
+  return [
+    {
+      id: 'scope:main', kind: 'scope', title: 'Project scope and uploaded files',
+      text: [
+        `**Project**: migration from **${N.source}**${tech(extras.sourceTech)} to **${N.target}**${tech(extras.targetTech)}.`,
+        `- Objectives: ${extras.objectives?.trim() || NOT_PROVIDED}.`,
+        `- Loaded from the uploaded files: ${plural(src.length, `${N.source} source table`)}, ${plural(tgt.length, `${N.target} target table`)}, ${plural(model.tables.reduce((n, t) => n + t.columns.length, 0), 'column')}, ${plural(model.mappings.length, 'mapping row')}.`,
+        `- Files read into metadata (${num(files.length)}): ${list(files.map((s) => s.name), 40)}.`,
+      ].join('\n'),
+      keywords: ['scope', 'files', 'uploaded', 'how many tables', 'objectives', 'project'], entities: [], origin: 'workbook',
+      sources: [{ kind: 'scope', label: 'Data Model > Scope & gaps', route: '/data-model' }],
+    },
+    {
+      id: 'gap:overview', kind: 'gap', title: 'Known gaps in the uploaded metadata',
+      text: ['**Known gaps** (the app shows "Not provided in workbook" rather than guessing):', ...gaps.map((g) => `- ${g}`)].join('\n'),
+      keywords: ['gaps', 'missing', 'limitations', 'not provided', 'caveats', 'unknown', 'foreign key'], entities: [], origin: 'workbook',
+      sources: [{ kind: 'gap', label: 'Data Model > Scope & gaps', route: '/data-model' }],
+    },
+    {
+      id: 'glossary:systems', kind: 'glossary', title: `What are ${N.source} and ${N.target}?`,
+      text: [
+        `**${N.source}** is the migration source system and **${N.target}** is the migration target of this project.`,
+        `- Full names and business purpose beyond what the uploaded files state: ${NOT_PROVIDED}.`,
+      ].join('\n'),
+      keywords: [N.source.toLowerCase(), N.target.toLowerCase(), 'what is', 'application', 'overview', 'system', 'source', 'target'], entities: [], origin: 'workbook',
+      sources: [{ kind: 'glossary', label: 'Project', route: '/' }],
+    },
+  ];
 }
 
 function scopeAndGlossaryChunks(model: WorkbookModel): KnowledgeChunk[] {
@@ -535,19 +577,38 @@ function docChunks(doc: DocInput): KnowledgeChunk[] {
 
 /** All retrievable knowledge. Memoised per parsed workbook. */
 export function buildKnowledge(
-  model: WorkbookModel, extras: { docs: DocInput[]; platform: PlatformTopic[]; procs?: ProcSource[]; traces?: ProcTrace[] },
+  model: WorkbookModel,
+  extras: {
+    docs: DocInput[]; platform: PlatformTopic[]; procs?: ProcSource[]; traces?: ProcTrace[];
+    /** Set for uploaded projects: system names and objectives. Omit for the bundled CrisMac -> TRAQ sample. */
+    project?: { source: string; target: string; sourceTech?: string; targetTech?: string; objectives?: string };
+  },
 ): KnowledgeChunk[] {
   const procs = extras.procs ?? [];
-  return memo(model, 'knowledge', () => [
-    ...tableChunks(model), ...columnChunks(model), ...unmappedChunks(model), ...lineageChunks(model), ...mappingChunks(model),
-    ...procedureChunks(model, new Set(procs.map((p) => p.name.toLowerCase()))), ...procSourceChunks(procs, extras.traces ?? []), ...ruleChunks(model), ...traqConversionChunks(), ...relationshipChunks(model), ...scopeAndGlossaryChunks(model),
-    ...platformChunks(extras.platform), ...extras.docs.flatMap(docChunks),
-  ]);
+  return memo(model, 'knowledge', () => {
+    const prev = N;
+    N = extras.project ? { source: extras.project.source, target: extras.project.target, sample: false } : { source: 'CrisMac', target: 'TRAQ', sample: true };
+    try {
+      return [
+        ...tableChunks(model), ...columnChunks(model), ...unmappedChunks(model), ...lineageChunks(model), ...mappingChunks(model),
+        ...procedureChunks(model, new Set(procs.map((p) => p.name.toLowerCase()))), ...procSourceChunks(procs, extras.traces ?? []), ...ruleChunks(model),
+        ...(N.sample ? traqConversionChunks() : []), ...relationshipChunks(model),
+        ...(N.sample ? scopeAndGlossaryChunks(model) : projectOverviewChunks(model, { objectives: extras.project?.objectives, sourceTech: extras.project?.sourceTech, targetTech: extras.project?.targetTech })),
+        ...platformChunks(extras.platform), ...extras.docs.flatMap(docChunks),
+      ];
+    } finally { N = prev; }
+  });
 }
 
 /** Example questions built from real object names so they always return grounded answers. */
 export function suggestedQuestions(model: WorkbookModel): string[] {
   const traq = model.tables.filter((t) => t.system === 'TRAQ');
+  if (!model.daRules.length && !model.decisionRows.length && !model.sheets.some((s) => s.name === '01 Index')) {
+    const first = traq[0] ?? model.tables[0];
+    const generic = ['What is the scope of this migration?', 'What gaps exist in the uploaded metadata?'];
+    if (first) generic.push(`What columns does ${first.name} have?`, `Where does ${first.name} get its data?`);
+    return generic;
+  }
   const fpm = traq.find((t) => t.name === 'FCT_PRODUCT_MASTER') ?? traq[0];
   const stg = traq.find((t) => t.layer === 'STAGING');
   const out = ['What is the scope of this migration?', 'What are CrisMac and TRAQ?', 'What gaps exist in the workbook?'];

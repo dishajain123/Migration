@@ -12,6 +12,7 @@ import { GatewayError, type FetchLike } from './providers/types';
 import { pickEmbedder } from './retrieval/embeddings';
 import { JobRunner } from './jobs/jobRunner';
 import { DecisionStore } from './mappingDecisions/decisionStore';
+import { ProjectStore, parseProjectFile, parseProjectInput } from './projects/projectStore';
 import { embedSchemaTexts, SchemaEmbeddingCache } from './retrieval/schemaEmbeddings';
 import type { VectorStore } from './retrieval/vectorStore';
 import { parseChatRequest, parseDecisionRecord, parseEmbedRequest, parseJobRequest, parseKnowledgePush } from './schemas/requests';
@@ -20,6 +21,7 @@ const MAX_BODY = 1_000_000;
 const MAX_JOB_BODY = 12_000_000;
 const MAX_EMBED_BODY = 2_000_000;
 const MAX_KNOWLEDGE_BODY = 40_000_000;
+const MAX_PROJECT_FILE_BODY = 17_000_000;
 
 /**
  * DEMO IDENTITY: the caller's id comes from the X-Demo-User header, which the dummy login sets. This is NOT
@@ -65,6 +67,8 @@ export interface AppDeps {
   decisions?: DecisionStore;
   /** Async bulk jobs. Created per app when omitted. */
   jobs?: JobRunner;
+  /** Migration projects and their uploaded files. In-memory when omitted. */
+  projects?: ProjectStore;
   fetchImpl: FetchLike;
   env?: Env;
   log?: (line: string) => void;
@@ -105,6 +109,7 @@ export function createApp(deps: AppDeps): Server {
   const schemaCache = deps.schemaCache ?? new SchemaEmbeddingCache();
   const decisions = deps.decisions ?? new DecisionStore(null);
   const jobs = deps.jobs ?? new JobRunner((uid, r, signal) => gateway.complete(uid, r, signal));
+  const projects = deps.projects ?? new ProjectStore(null);
   return createServer(async (req, res) => {
     const started = Date.now();
     const requestId = randomUUID();
@@ -151,11 +156,35 @@ export function createApp(deps: AppDeps): Server {
       const seg = (s?: string): string | undefined => {
         try { return s ? decodeURIComponent(s) : undefined; } catch { throw new GatewayError('BAD_REQUEST', 'Malformed id in the URL.'); }
       };
+      if (parts[1] === 'projects') {
+        const id = seg(parts[2]);
+        const sub = parts[3];
+        const fileId = seg(parts[4]);
+        if (!id) {
+          if (method === 'GET') return ok(projects.list(uid));
+          if (method === 'POST') return ok(projects.create(uid, parseProjectInput(await readJson(req))));
+        } else if (!sub) {
+          if (method === 'GET') return ok(projects.summary(uid, id));
+          if (method === 'PUT') return ok(projects.update(uid, id, parseProjectInput(await readJson(req))));
+          if (method === 'DELETE') return ok({ removed: projects.remove(uid, id) });
+        } else if (sub === 'bundle' && method === 'GET') {
+          return ok(projects.bundle(uid, id));
+        } else if (sub === 'files') {
+          if (!fileId && method === 'POST') return ok(projects.upsertFile(uid, id, parseProjectFile(await readJson(req, MAX_PROJECT_FILE_BODY))));
+          if (fileId && method === 'GET') return ok(projects.getFile(uid, id, fileId));
+          if (fileId && method === 'PUT') return ok(projects.upsertFile(uid, id, { ...parseProjectFile(await readJson(req, MAX_PROJECT_FILE_BODY)), id: fileId }));
+          if (fileId && method === 'DELETE') return ok({ removed: projects.removeFile(uid, id, fileId) });
+        }
+      }
+      // Decisions are scoped to the active migration project (X-Project header); the bundled sample sends none.
+      const projHeader = req.headers['x-project'];
+      const projectId = Array.isArray(projHeader) ? projHeader[0] : projHeader;
+      const scope = projectId && /^[\w-]{1,80}$/.test(projectId) ? `${uid}::${projectId}` : uid;
       if (parts[1] === 'mapping-decisions') {
         const id = seg(parts[2]);
-        if (method === 'GET' && !id) return ok(decisions.list(uid));
-        if (method === 'PUT' && !id) return ok(decisions.upsert(uid, parseDecisionRecord(await readJson(req))));
-        if (method === 'DELETE' && id) return ok({ removed: decisions.remove(uid, id) });
+        if (method === 'GET' && !id) return ok(decisions.list(scope));
+        if (method === 'PUT' && !id) return ok(decisions.upsert(scope, parseDecisionRecord(await readJson(req))));
+        if (method === 'DELETE' && id) return ok({ removed: decisions.remove(scope, id) });
       }
       if (parts[1] === 'jobs') {
         const id = seg(parts[2]);

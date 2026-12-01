@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AiInsightPanel } from '@/components/AiInsightPanel';
 import { AsyncView, Badge, Card, CardHeader, DataTable, Input, OriginBadge, Select, Stat, Tabs } from '@/components/ui';
+import { useActiveProject } from '@/hooks/useActiveProject';
 import { useAsync } from '@/hooks/useAsync';
 import { services } from '@/services';
 import type { DdExport, ProcSource, ProcTrace, SqlStep, SqlStepType } from '@/types';
@@ -14,8 +15,9 @@ export function SourceProcedures() {
   const sources = useAsync(() => services.procedures.listSources(), []);
   const traces = useAsync(() => services.procedures.listTraces(), []);
   const [selected, setSelected] = useState('');
+  const { targetName, builtIn } = useActiveProject();
   return (
-    <AsyncView state={sources} isEmpty={(d) => d.length === 0} emptyMessage="No procedure SQL files are listed in manifest.json.">
+    <AsyncView state={sources} isEmpty={(d) => d.length === 0} emptyMessage={builtIn ? 'No procedure SQL files are listed in manifest.json.' : 'No procedure SQL uploaded. Add .sql files to the project (Source or Business rules category).'}>
       {(list) => (
         <AsyncView state={traces}>
           {(tr) => {
@@ -26,14 +28,14 @@ export function SourceProcedures() {
             return (
               <div className="space-y-3">
                 <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                  <Stat label="Source procedures" value={list.length} hint="Sample SQL files, execution order S00 → S13" />
+                  <Stat label="Source procedures" value={list.length} hint={builtIn ? 'Sample SQL files, execution order S00 → S13' : 'Uploaded SQL files'} />
                   <Stat label="Statements analysed" value={stmts.toLocaleString()} hint="Excluding status bookkeeping" />
-                  <Stat label="Traceable to TRAQ" value={`${traceable}/${list.length}`} hint="A written column or FPM_DA_RULES row matches" />
-                  <Stat label="FPM_DA_RULES links" value={tr.reduce((n, t) => n + t.daRules.length, 0)} hint="Workbook rows relating to these procedures" />
+                  <Stat label={`Traceable to ${targetName}`} value={`${traceable}/${list.length}`} hint={builtIn ? 'A written column or FPM_DA_RULES row matches' : 'A written column matches a target column by name'} />
+                  {builtIn && <Stat label="FPM_DA_RULES links" value={tr.reduce((n, t) => n + t.daRules.length, 0)} hint="Workbook rows relating to these procedures" />}
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primarybg px-4 py-2.5 text-sm">
-                  <span>Ready to migrate this logic? Agent 5 converts these procedures into TRAQ rules using the Agent 4 mappings, with review and Excel/CSV export.</span>
-                  <Link to="/rules?tab=convert" className="inline-flex h-8 items-center rounded-md bg-primary px-3 text-sm font-medium text-primaryfg hover:opacity-90">Convert to TRAQ rules</Link>
+                  <span>Ready to migrate this logic? Agent 5 converts these procedures into {targetName} rules using the Agent 4 mappings, with review and export.</span>
+                  <Link to={builtIn ? '/rules?tab=convert' : '/rules?tab=project-convert'} className="inline-flex h-8 items-center rounded-md bg-primary px-3 text-sm font-medium text-primaryfg hover:opacity-90">Convert to {targetName} rules</Link>
                 </div>
                 <div className="grid gap-4 xl:grid-cols-[minmax(20rem,26rem)_minmax(0,1fr)]">
                   <Card className="min-w-0 self-start">
@@ -42,10 +44,10 @@ export function SourceProcedures() {
                       columns={[
                         { key: 's', header: 'Stage', className: 'w-16', render: (p) => <span className={mono}>{p.stage || '-'}</span> },
                         { key: 'n', header: 'Procedure', render: (p) => <span className={`${mono} break-all`}>{p.name}</span> },
-                        { key: 't', header: 'TRAQ', className: 'w-20', render: (p) => (traceOf(p.name)?.status === 'traceable' ? <Badge tone="ok">linked</Badge> : <Badge tone="warn">no link</Badge>) },
+                        { key: 't', header: targetName, className: 'w-20', render: (p) => (traceOf(p.name)?.status === 'traceable' ? <Badge tone="ok">linked</Badge> : <Badge tone="warn">no link</Badge>) },
                       ]} />
                   </Card>
-                  {sel ? <Detail proc={sel} trace={traceOf(sel.name)} /> : <Card className="p-8 text-center text-sm text-muted">Select a procedure to see its statements, the columns it assigns, and how they relate to the TRAQ model.</Card>}
+                  {sel ? <Detail proc={sel} trace={traceOf(sel.name)} /> : <Card className="p-8 text-center text-sm text-muted">Select a procedure to see its statements, the columns it assigns, and how they relate to the {targetName} model.</Card>}
                 </div>
               </div>
             );
@@ -58,15 +60,17 @@ export function SourceProcedures() {
 
 function Detail({ proc, trace }: { proc: ProcSource; trace: ProcTrace | undefined }) {
   const [sub, setSub] = useState<Sub>('overview');
+  const { targetName, builtIn } = useActiveProject();
   return (
     <div className="min-w-0 space-y-3">
       <Card>
-        <CardHeader title={<span className="font-mono">PRO.{proc.name}</span>} subtitle={`${proc.stage} · ${proc.file} · ${proc.lineCount.toLocaleString()} lines`}
+        <CardHeader title={<span className="font-mono">{builtIn ? 'PRO.' : ''}{proc.name}</span>} subtitle={`${proc.stage} · ${proc.file} · ${proc.lineCount.toLocaleString()} lines`}
           right={<Badge tone="info">Source SQL (verbatim)</Badge>} />
         <div className="px-4">
           <Tabs<Sub> value={sub} onChange={setSub} tabs={[
             { id: 'overview', label: 'Overview' }, { id: 'steps', label: `Statements (${proc.steps.filter((s) => !s.housekeeping).length})` },
-            { id: 'traq', label: 'TRAQ traceability' }, { id: 'changes', label: `Change comments (${proc.changeLog.length})` }, { id: 'dd', label: 'DD export' },
+            { id: 'traq', label: `${targetName} traceability` }, { id: 'changes', label: `Change comments (${proc.changeLog.length})` },
+            ...(builtIn ? [{ id: 'dd' as const, label: 'DD export' }] : []),
           ]} />
         </div>
       </Card>
@@ -175,24 +179,25 @@ function Steps({ proc }: { proc: ProcSource }) {
 }
 
 function Traq({ proc, trace }: { proc: ProcSource; trace: ProcTrace | undefined }) {
+  const { targetName, builtIn } = useActiveProject();
   if (!trace) return <Card className="p-6 text-sm text-muted">No trace available.</Card>;
   const ok = trace.status === 'traceable';
   return (
     <div className="space-y-3">
       <div className={`rounded-md border p-3 text-xs ${ok ? 'border-ok bg-okbg text-ok' : 'border-warn bg-warnbg text-warn'}`}>
-        <div className="mb-0.5 font-medium">{ok ? 'Traceable to the TRAQ model' : 'No documented TRAQ link'}</div>{trace.note}
+        <div className="mb-0.5 font-medium">{ok ? `Traceable to the ${targetName} model` : `No documented ${targetName} link`}</div>{trace.note}
       </div>
       <Card>
-        <CardHeader title={`Written columns with a TRAQ counterpart (${trace.links.length})`} subtitle={`Of ${trace.writtenColumns} column assignment(s) in this procedure. Derived by name match.`} />
-        <DataTable rows={trace.links} rowKey={(l) => `${l.procTable}.${l.procColumn}>${l.traqTable}.${l.traqColumn}`} pageSize={10} empty="No written column name matches a TRAQ column."
+        <CardHeader title={`Written columns with a ${targetName} counterpart (${trace.links.length})`} subtitle={`Of ${trace.writtenColumns} column assignment(s) in this procedure. Derived by name match.`} />
+        <DataTable rows={trace.links} rowKey={(l) => `${l.procTable}.${l.procColumn}>${l.traqTable}.${l.traqColumn}`} pageSize={10} empty={`No written column name matches a ${targetName} column.`}
           columns={[
             { key: 'p', header: 'Procedure writes', render: (l) => <span className={mono}>{l.procTable}.{l.procColumn}</span> },
-            { key: 't', header: 'TRAQ column', render: (l) => <span className={mono}>{l.traqTable}.{l.traqColumn}</span> },
+            { key: 't', header: `${targetName} column`, render: (l) => <span className={mono}>{l.traqTable}.{l.traqColumn}</span> },
             { key: 's', header: 'Statements', render: (l) => <span className="text-xs text-muted">{l.stepIds.slice(0, 6).map((id) => stepNo(id)).join(', ')}{l.stepIds.length > 6 ? ' …' : ''}</span> },
             { key: 'a', header: 'Open', render: (l) => <span className="flex gap-2 text-xs"><Link className="text-primary hover:underline" to={`/lineage?table=${encodeURIComponent(l.traqTable)}`}>Lineage</Link><Link className="text-primary hover:underline" to={`/mapping?table=${encodeURIComponent(l.traqTable)}`}>Mapping</Link></span> },
           ]} />
       </Card>
-      <Card>
+      {builtIn && <Card>
         <CardHeader title={`FPM_DA_RULES rows related to this procedure (${trace.daRules.length})`} subtitle="From the workbook: rows that name this procedure or a column it writes" />
         <DataTable rows={trace.daRules} rowKey={(d) => String(d.rowNo)} pageSize={8} empty="No FPM_DA_RULES row relates to this procedure."
           columns={[
@@ -201,11 +206,11 @@ function Traq({ proc, trace }: { proc: ProcSource; trace: ProcTrace | undefined 
             { key: 'l', header: 'Documented logic', render: (d) => <p className="max-w-xl whitespace-pre-wrap text-xs">{d.logic.length > 260 ? `${d.logic.slice(0, 260)}...` : d.logic}</p> },
             { key: 'r', header: 'Source', render: (d) => <span className="text-xs text-muted">FPM_DA_RULES · {d.rowNo}</span> },
           ]} />
-      </Card>
+      </Card>}
       <Card>
-        <CardHeader title="Where the procedure's inputs sit in the workbook" subtitle={`Tables read by ${proc.name}`} />
+        <CardHeader title={builtIn ? "Where the procedure's inputs sit in the workbook" : 'Where the procedure\'s inputs sit in the uploaded metadata'} subtitle={`Tables read by ${proc.name}`} />
         <div className="flex flex-wrap gap-1.5 p-3 text-xs">
-          {trace.readTables.map((t) => <span key={t.name} className="inline-flex items-center gap-1"><span className={mono}>{t.name}</span><Badge tone={t.inWorkbook ? 'ok' : 'neutral'}>{t.inWorkbook ? 'in workbook' : 'not in workbook'}</Badge></span>)}
+          {trace.readTables.map((t) => <span key={t.name} className="inline-flex items-center gap-1"><span className={mono}>{t.name}</span><Badge tone={t.inWorkbook ? 'ok' : 'neutral'}>{t.inWorkbook ? 'in metadata' : 'not in metadata'}</Badge></span>)}
           {trace.readTables.length === 0 && <span className="text-muted">None</span>}
         </div>
       </Card>

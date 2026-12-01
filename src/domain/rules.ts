@@ -19,8 +19,9 @@ export function extractRules(model: WorkbookModel): BusinessRule[] {
         }
       }
       // primary keys stated in banners
-      const pk = parsePrimaryKey(t.banner ?? '');
-      if (pk.length) push({ id: `pk:${t.name}`, kind: 'constraint', table: t.name, text: `Primary key (${pk.join(', ')}) as stated in the sheet banner.`, sheet: t.sheet ?? t.name, rowNo: 2 });
+      const declared = t.primaryKey ?? [];
+      const pk = declared.length ? declared : parsePrimaryKey(t.banner ?? '');
+      if (pk.length) push({ id: `pk:${t.name}`, kind: 'constraint', table: t.name, text: `Primary key (${pk.join(', ')}) as ${declared.length ? 'declared in the uploaded metadata' : 'stated in the sheet banner'}.`, sheet: t.sheet ?? t.name, rowNo: declared.length ? 1 : 2 });
     }
 
     // mapping-derived rules
@@ -42,7 +43,12 @@ export function extractRules(model: WorkbookModel): BusinessRule[] {
       push({ id: `con:${m.id}`, kind: 'constraint', table: m.targetTable, column: m.targetColumn || undefined, sheet: m.sheet, rowNo: m.rowNo, text: clip(m.remark) });
     }
 
-    // Derived Attribute rules on FCT_PRODUCT_MASTER
+    // Business rules from uploaded rule lists (generic projects): the rule text is the user's, shown verbatim.
+    for (const r of model.rules ?? []) {
+      push({ id: r.id, kind: 'derivation', table: r.table, column: r.column || undefined, sheet: r.sheet, rowNo: r.rowNo, text: `${r.name ? `${r.name}: ` : ''}${clip(r.expression)}${r.description ? ` (${clip(r.description, 120)})` : ''}` });
+    }
+
+    // Derived Attribute rules on FCT_PRODUCT_MASTER (CrisMac -> TRAQ sample profile only)
     for (const d of model.daRules) {
       push({ id: `da:${d.rowNo}`, kind: 'derivation', table: 'FCT_PRODUCT_MASTER', column: d.column, sheet: 'FPM_DA_RULES', rowNo: d.rowNo, text: `${d.column} (run ${d.run}, from ${d.inForceFrom}): ${clip(d.logic)}` });
     }

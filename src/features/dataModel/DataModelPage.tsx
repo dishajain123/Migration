@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AiInsightPanel } from '@/components/AiInsightPanel';
 import { AsyncView, Badge, Button, Card, CardHeader, DataTable, Input, OriginBadge, PageHeader, Select, Tabs, type Column } from '@/components/ui';
+import { useActiveProject } from '@/hooks/useActiveProject';
 import { noResult, useAsync } from '@/hooks/useAsync';
 import { services } from '@/services';
 import type { ColumnDetail, ComparePair, CompatLevel, Layer, Relationship, SystemKind, TableComparison, TableDetail, TableSummary } from '@/types';
@@ -18,12 +19,13 @@ export function DataModelPage() {
   const [tab, setTab] = useState<Tab>('columns');
 
   const list = useAsync(() => services.dataModel.listTables({ system: system || undefined, layer: layer || undefined, search }), [system, layer, search]);
+  const { sourceName, targetName, builtIn } = useActiveProject();
 
   return (
     <div>
       <PageHeader
         title="Agent 1 · Data Model Understanding"
-        description="Browse CrisMac (source) and TRAQ (target) tables, columns, types, keys and documented relationships, and compare a source table against a target table."
+        description={`Browse ${sourceName} (source) and ${targetName} (target) tables, columns, types, keys and documented relationships, and compare a source table against a target table.`}
         right={<OriginBadge meta={list.meta} />}
       />
       <div className="grid gap-4 xl:grid-cols-[minmax(20rem,24rem)_minmax(0,1fr)]">
@@ -32,12 +34,14 @@ export function DataModelPage() {
           <div className="flex flex-wrap gap-2 border-b border-border p-3">
             <Input placeholder="Search tables..." value={search} onChange={(e) => setSearch(e.target.value)} className="min-w-[9rem] flex-1" />
             <Select value={system} onChange={(e) => setSystem(e.target.value as SystemKind | '')}>
-              <option value="">All systems</option><option value="TRAQ">TRAQ (target)</option><option value="CrisMac">CrisMac / feeds (source)</option>
+              <option value="">All systems</option><option value="TRAQ">{targetName} (target)</option><option value="CrisMac">{sourceName} (source)</option>
             </Select>
-            <Select value={layer} onChange={(e) => setLayer(e.target.value as Layer | '')}>
-              <option value="">All layers</option>
-              {['CRISMAC', 'RECEPTION', 'STAGING', 'MART', 'APP', 'DI'].map((l) => <option key={l} value={l}>{l}</option>)}
-            </Select>
+            {builtIn && (
+              <Select value={layer} onChange={(e) => setLayer(e.target.value as Layer | '')}>
+                <option value="">All layers</option>
+                {['CRISMAC', 'RECEPTION', 'STAGING', 'MART', 'APP', 'DI'].map((l) => <option key={l} value={l}>{l}</option>)}
+              </Select>
+            )}
           </div>
           <div className="max-h-[70vh] overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]">
             <AsyncView state={list} isEmpty={(d) => d.length === 0} emptyMessage="No tables match the filters.">
@@ -47,7 +51,7 @@ export function DataModelPage() {
                   onRowClick={(r) => { setSelected(r.name); setTab('columns'); }}
                   columns={[
                     { key: 'name', header: 'Table', render: (r) => <span className="font-mono text-xs">{r.name}</span> },
-                    { key: 'layer', header: 'Layer', className: 'w-[7.5rem]', render: (r) => <Badge tone={r.system === 'TRAQ' ? 'primary' : 'neutral'}>{r.layer}</Badge> },
+                    { key: 'layer', header: builtIn ? 'Layer' : 'System', className: 'w-[7.5rem]', render: (r) => <Badge tone={r.system === 'TRAQ' ? 'primary' : 'neutral'}>{builtIn ? r.layer : (r.system === 'TRAQ' ? targetName : sourceName)}</Badge> },
                     { key: 'cols', header: 'Cols', className: 'w-14 text-right', render: (r) => r.listedColumns },
                   ]}
                 />
@@ -69,6 +73,7 @@ export function DataModelPage() {
 }
 
 function TableDetailPanel({ name }: { name: string }) {
+  const { sourceName, targetName, builtIn } = useActiveProject();
   const state = useAsync(() => (name ? services.dataModel.getTable(name) : noResult<TableDetail>('Select a table from the list.')), [name]);
   if (!name) return <Card className="p-8 text-center text-sm text-muted">Select a table from the list to see its columns, types and mappings.</Card>;
   return (
@@ -79,7 +84,7 @@ function TableDetailPanel({ name }: { name: string }) {
         <Card>
           <CardHeader
             title={<span className="font-mono">{d.table.name}</span>}
-            subtitle={`${d.table.system === 'TRAQ' ? 'TRAQ (target)' : 'CrisMac / source feed'} · layer ${d.table.layer}${d.table.structureFrom ? ` · structure from ${d.table.structureFrom}` : ''}`}
+            subtitle={`${d.table.system === 'TRAQ' ? `${targetName} (target)` : `${sourceName} (source)`}${builtIn ? ` · layer ${d.table.layer}` : ''}${d.table.structureFrom ? ` · structure from ${d.table.structureFrom}` : ''}`}
             right={(
               <div className="flex flex-wrap items-center justify-end gap-1.5">
                 <Badge tone="info">{d.table.listedColumns} listed cols</Badge>
@@ -90,17 +95,17 @@ function TableDetailPanel({ name }: { name: string }) {
             )}
           />
           <div className="space-y-2 border-b border-border p-3 text-xs text-muted">
-            <div><span className="font-medium text-fg">Primary key:</span> {d.primaryKey.length ? d.primaryKey.join(', ') : 'Not stated in workbook'}</div>
+            <div><span className="font-medium text-fg">Primary key:</span> {d.primaryKey.length ? d.primaryKey.join(', ') : 'Not provided in the uploaded metadata'}</div>
             {d.notes.map((n) => <div key={n}>• {n}</div>)}
             {d.banner && <details><summary className="cursor-pointer">Sheet banner (verbatim)</summary><p className="mt-1 whitespace-pre-wrap">{d.banner}</p></details>}
           </div>
           <DataTable<ColumnDetail>
-            rows={d.columns} pageSize={20} rowKey={(r) => r.name} empty="No column list is provided in the workbook for this table."
+            rows={d.columns} pageSize={20} rowKey={(r) => r.name} empty="No column list is provided for this table."
             columns={([
               { key: 'n', header: 'Column', render: (r) => <span className="font-mono text-xs">{r.name}</span> },
               { key: 't', header: 'Type', render: (r) => <span className="font-mono text-xs">{r.dataType || '-'}</span> },
               { key: 'nl', header: 'Null', render: (r) => (r.nullable === null ? '-' : r.nullable ? 'NULL' : <Badge tone="warn">NOT NULL</Badge>) },
-              { key: 'f', header: 'Fed by', render: (r) => (r.traqOnly ? <Badge>no CrisMac source</Badge> : r.feeds.length ? <div className="space-y-0.5 text-xs">{r.feeds.slice(0, 3).map((f, i) => <div key={i}><span className="font-mono">{f.sourceTable || '(constant)'}{f.sourceColumn ? `.${f.sourceColumn}` : ''}</span> <Badge>{f.mapType || '—'}</Badge></div>)}</div> : <Badge tone={r.isFed ? 'ok' : 'bad'}>{r.isFed ? 'fed' : 'unfed'}</Badge>) },
+              { key: 'f', header: 'Fed by', render: (r) => (r.traqOnly ? <Badge>no {sourceName} source</Badge> : r.feeds.length ? <div className="space-y-0.5 text-xs">{r.feeds.slice(0, 3).map((f, i) => <div key={i}><span className="font-mono">{f.sourceTable || '(constant)'}{f.sourceColumn ? `.${f.sourceColumn}` : ''}</span> <Badge>{f.mapType || '—'}</Badge></div>)}</div> : <Badge tone={r.isFed ? 'ok' : 'bad'}>{r.isFed ? 'fed' : 'unfed'}</Badge>) },
               { key: 'u', header: 'Used by', render: (r) => <span className="text-xs">{r.usedBy.slice(0, 3).map((u) => `${u.targetTable}.${u.targetColumn}`).join(', ')}</span> },
             ] as Column<ColumnDetail>[])}
           />
@@ -118,10 +123,10 @@ function RelationshipsPanel({ name, onOpen }: { name: string; onOpen: (t: string
     <Card>
       <CardHeader
         title={<>Relationships of <span className="font-mono">{name}</span></>}
-        subtitle="Derived from LOOKUP / JOIN mapping rows. The workbook states no physical foreign keys."
+        subtitle="Declared foreign keys (DDL) and LOOKUP / JOIN mapping rows. Nothing else is inferred."
         right={<OriginBadge meta={state.meta} />}
       />
-      <AsyncView state={state} isEmpty={(d) => d.length === 0} emptyMessage="No LOOKUP/JOIN mappings reference this table in the workbook.">
+      <AsyncView state={state} isEmpty={(d) => d.length === 0} emptyMessage="No declared foreign key or LOOKUP/JOIN mapping references this table.">
         {(rows) => (
           <DataTable<Relationship>
             rows={rows} rowKey={(r) => r.id} pageSize={15}
@@ -193,6 +198,7 @@ function ComparePanel({ initialTarget }: { initialTarget: string }) {
 }
 
 function ScopePanel() {
+  const { sourceName, targetName, builtIn } = useActiveProject();
   const state = useAsync(() => services.dataModel.getScope(), []);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
@@ -206,7 +212,7 @@ function ScopePanel() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'crismac-traq-metadata.json';
+    a.download = `${`${sourceName}-${targetName}`.replace(/[^A-Za-z0-9._-]+/g, '-').toLowerCase()}-metadata.json`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -216,28 +222,28 @@ function ScopePanel() {
         <div className="space-y-3">
           <Card>
             <CardHeader
-              title="Parsed from workbook"
-              subtitle="The structured metadata every agent uses"
+              title={builtIn ? 'Parsed from workbook' : 'Parsed from uploaded files'}
+              subtitle="The normalised metadata every agent uses"
               right={<Button size="sm" variant="outline" onClick={download} disabled={exporting}><Download size={13} /> {exporting ? 'Preparing...' : 'Download metadata JSON'}</Button>}
             />
             {exportError && <div className="px-3 pt-2 text-xs text-bad">{exportError}</div>}
             <div className="grid grid-cols-2 gap-3 p-3 text-sm md:grid-cols-4">
-              <div><div className="text-muted text-xs">TRAQ tables</div><div className="text-lg font-semibold">{d.counts.traqTables}</div></div>
-              <div><div className="text-muted text-xs">Source tables/feeds</div><div className="text-lg font-semibold">{d.counts.sourceTables}</div></div>
+              <div><div className="text-muted text-xs">{targetName} tables</div><div className="text-lg font-semibold">{d.counts.traqTables}</div></div>
+              <div><div className="text-muted text-xs">{sourceName} tables</div><div className="text-lg font-semibold">{d.counts.sourceTables}</div></div>
               <div><div className="text-muted text-xs">Distinct columns</div><div className="text-lg font-semibold">{d.counts.columns.toLocaleString()}</div></div>
               <div><div className="text-muted text-xs">Mapping rows</div><div className="text-lg font-semibold">{d.counts.mappings.toLocaleString()}</div></div>
             </div>
-            <div className="border-t border-border p-3 text-xs"><span className="font-medium">Out of scope (downstream of FCT_PRODUCT_MASTER):</span> <span className="font-mono text-muted">{d.outOfScope.join(', ')}</span></div>
+            {d.outOfScope.length > 0 && <div className="border-t border-border p-3 text-xs"><span className="font-medium">Out of scope (downstream of FCT_PRODUCT_MASTER):</span> <span className="font-mono text-muted">{d.outOfScope.join(', ')}</span></div>}
           </Card>
           <Card>
-            <CardHeader title="Known gaps in the workbook" subtitle="Never filled in by the application" />
+            <CardHeader title={builtIn ? 'Known gaps in the workbook' : 'Known gaps in the uploaded metadata'} subtitle="Never filled in by the application" />
             <ul className="space-y-1.5 p-3 text-xs">{d.gaps.map((g) => <li key={g}>• {g}</li>)}</ul>
           </Card>
           <Card>
-            <CardHeader title="Sheets in scope" />
+            <CardHeader title={builtIn ? 'Sheets in scope' : 'Files read into metadata'} />
             <DataTable rows={d.inScopeSheets} rowKey={(s) => s.name} pageSize={12}
               columns={[
-                { key: 'n', header: 'Sheet', render: (s) => <span className="font-mono text-xs">{s.name}</span> },
+                { key: 'n', header: builtIn ? 'Sheet' : 'File', render: (s) => <span className="font-mono text-xs">{s.name}</span> },
                 { key: 'k', header: 'Shape', render: (s) => <Badge>{s.kind}</Badge> },
                 { key: 'r', header: 'Rows', className: 'text-right', render: (s) => s.rowCount },
               ]} />

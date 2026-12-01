@@ -1,7 +1,10 @@
-import { Boxes, ChevronsLeft, ChevronsRight, FileCode2, GitBranch, LayoutDashboard, LogOut, Menu, Moon, Network, ShieldCheck, Sparkles, Sun, Table2, X } from 'lucide-react';
+import { Boxes, ChevronsLeft, ChevronsRight, FileCode2, FolderKanban, GitBranch, LayoutDashboard, LogOut, Menu, Moon, Network, ShieldCheck, Sparkles, Sun, Table2, X } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { motion } from 'motion/react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useActiveProject } from '@/hooks/useActiveProject';
+import { isSampleProject, setActiveProjectId } from '@/services/activeProject';
+import { SAMPLE_PROJECT_ID } from '@/types/project';
 import { useAiStore } from '@/stores/aiStore';
 import { useAuthStore } from '@/stores/authStore';
 import { AiStatusBanner } from './AiStatusBanner';
@@ -17,6 +20,7 @@ import { Badge, Button } from './ui';
 
 const NAV = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/projects', label: 'Projects', icon: FolderKanban },
   { to: '/data-model', label: '1 · Data Model', icon: Table2 },
   { to: '/lineage', label: '2 · Data Flow & Lineage', icon: GitBranch },
   { to: '/procedures', label: '3 · Procedure Analyzer', icon: FileCode2 },
@@ -27,11 +31,18 @@ const NAV = [
 
 export function Layout() {
   const { theme, toggle } = useThemeStore();
+  const project = useActiveProject();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const session = useAuthStore((s) => s.session);
   const signOut = useAuthStore((s) => s.signOut);
-  const logout = async () => { await signOut(); useAiStore.getState().reset(); navigate('/login', { replace: true }); };
+  const logout = async () => {
+    await signOut();
+    useAiStore.getState().reset();
+    // Projects belong to a user: go back to the bundled sample, and reload so project-scoped stores and caches restart clean.
+    if (!isSampleProject()) { setActiveProjectId(SAMPLE_PROJECT_ID); window.location.assign(`${import.meta.env.BASE_URL}login`); return; }
+    navigate('/login', { replace: true });
+  };
   const [open, setOpen] = useState(false); // mobile drawer
   const { sidebarCollapsed: collapsed, sidebarWidth, toggleSidebar, setSidebarCollapsed, setSidebarWidth } = useLayoutStore();
   const asideRef = useRef<HTMLElement>(null);
@@ -75,7 +86,7 @@ export function Layout() {
           <div className="flex min-w-0 items-center gap-2">
             <Boxes size={20} className="shrink-0 text-primary" />
             <div className={cn('min-w-0', collapsed && 'md:hidden')}>
-              <div className="truncate text-sm font-semibold leading-tight">CrisMAC → TRAQ</div>
+              <div className="truncate text-sm font-semibold leading-tight" title={project.project.name}>{project.sourceName} → {project.targetName}</div>
               <div className="truncate text-[11px] text-muted">Migration Intelligence</div>
             </div>
           </div>
@@ -143,8 +154,8 @@ export function Layout() {
         <header className="flex items-center justify-between gap-2 border-b border-border bg-surface px-4 py-2.5 md:px-6">
           <div className="flex min-w-0 items-center gap-2 text-xs text-muted">
             <Button variant="outline" size="icon" className="md:hidden" onClick={() => setOpen(true)} aria-label="Open menu"><Menu size={16} /></Button>
-            <Badge tone="info">Scope: up to FCT_PRODUCT_MASTER</Badge>
-            <span className="hidden truncate lg:inline">Source of truth: CrisMac_to_TRAQ_Combined.csv</span>
+            <Badge tone="info">{project.builtIn ? 'Scope: up to FCT_PRODUCT_MASTER' : 'Project'}</Badge>
+            <span className="hidden truncate lg:inline">{project.builtIn ? 'Source of truth: CrisMac_to_TRAQ_Combined.csv' : `${project.project.name}: uploaded files`}</span>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {session && <span className="hidden max-w-[10rem] truncate text-xs text-muted sm:inline" title={`Signed in (demo) as ${session.identifier}`}>{session.name}</span>}
