@@ -42,7 +42,7 @@ export function GenericConversion() {
   const mappingDecisions = useReviewStore((s) => s.mappingDecisions);
   const manual = useReviewStore((s) => s.manualMappings);
   const reviewed = useMemo(() => selectReviewedMappings({ mappingDecisions, manualMappings: manual }), [mappingDecisions, manual]);
-  const { outputs, applyAi, edit, decide, reset } = useProjectRuleStore();
+  const { outputs, applyAi, edit, decide, reset, markExported } = useProjectRuleStore();
   const [view, setView] = useState<View>('all');
   const [q, setQ] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
@@ -105,7 +105,7 @@ export function GenericConversion() {
               {busy ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />} {busy ? 'Converting…' : `Convert with AI (${Math.min(BATCH, askable.length)} of ${askable.length})`}
             </Button>
             <Button size="sm" variant="success" onClick={() => setConfirmAll(true)} disabled={readyIds.length === 0} title="Approves every rule that has an expression and passes all checks. Rules with errors, no expression or a rejection are left untouched."><Check size={13} /> Bulk approve all ({readyIds.length})</Button>
-            <ExportMenu baseName="converted-rules" disabled={!validated || validated.included === 0} getDoc={() => (inputs.data ? validatedExport(exportInput()).doc : null)} />
+            <ExportMenu baseName="converted-rules" onExported={markExported} disabled={!validated || validated.included === 0} getDoc={() => (inputs.data ? validatedExport(exportInput()).doc : null)} />
             <ExportMenu baseName="conversion-review-report" getDoc={() => (inputs.data ? reviewReport(exportInput()) : null)} />
           </div>}
         />

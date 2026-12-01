@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- UCP regulatory reporting tables (populated by the platform, never by the migration load). -->
+<!-- UCP regulatory reporting tables. The migration seeds their opening rows at cut-over; the platform maintains them afterwards. -->
 <model name="ucp-regulatory" version="2.3">
   <table name="provision_schedule">
     <column name="schedule_id" type="bigint" primaryKey="true" nullable="false"/>

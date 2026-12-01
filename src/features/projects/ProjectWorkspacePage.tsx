@@ -1,10 +1,16 @@
 import { ArrowLeft, CheckCircle2, Circle, CircleAlert, CircleDashed } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Badge, Button, Card, CardHeader, PageHeader } from '@/components/ui';
+import { allowedFunctions } from '@/domain/projectConversion';
+import { computeProgress } from '@/domain/projectProgress';
 import { workflowSteps, type ModelFacts, type StepState } from '@/domain/projectWorkflow';
 import { services } from '@/services';
+import { loadActiveProject } from '@/services/projectData';
+import { useProjectRuleStore } from '@/stores/projectRuleStore';
 import { useProjectStore } from '@/stores/projectStore';
+import { selectReviewedMappings, useReviewStore } from '@/stores/reviewStore';
+import type { ProcSource, WorkbookModel } from '@/types';
 import { FileManager } from './FileManager';
 import { ProjectForm } from './ProjectForm';
 
@@ -18,26 +24,39 @@ export function ProjectWorkspacePage() {
   const { id = '' } = useParams();
   const { projects, status, error, activeId, load, update, activate } = useProjectStore();
   const [editing, setEditing] = useState(false);
-  const [facts, setFacts] = useState<ModelFacts | null>(null);
+  const [loaded, setLoaded] = useState<{ model: WorkbookModel; procs: ProcSource[]; functions: Set<string> | null; ruleFiles: number } | null>(null);
   const project = projects.find((p) => p.id === id);
   const isActive = id === activeId;
   const fileKey = project?.files.map((f) => `${f.id}:${f.hash}:${f.status}:${f.category}`).join('|') ?? '';
+  const mappingDecisions = useReviewStore((s) => s.mappingDecisions);
+  const manual = useReviewStore((s) => s.manualMappings);
+  const outputs = useProjectRuleStore((s) => s.outputs);
+  const exportedAt = useProjectRuleStore((s) => s.exportedAt);
 
   useEffect(() => { if (status === 'idle') void load(); }, [status, load]);
 
-  // Facts about the model come from the same services the agents use, and only exist for the active project.
+  // The same model, procedures and syntax the agents use; only available for the active project.
   useEffect(() => {
-    if (!isActive) { setFacts(null); return; }
+    if (!isActive) { setLoaded(null); return; }
     let alive = true;
-    Promise.all([services.dataModel.getScope(), services.procedures.listSources()]).then(([scope, procs]) => {
-      if (!alive || !scope.data) return;
-      setFacts({
-        sourceTables: scope.data.counts.sourceTables, targetTables: scope.data.counts.traqTables, mappings: scope.data.counts.mappings,
-        procedures: procs.data?.length ?? 0, rules: project?.files.filter((f) => f.category === 'business-rules' && f.status === 'parsed' && f.config?.purpose === 'rules').length ?? 0,
+    Promise.all([services.dataModel.exportMetadata(), services.procedures.listSources(), loadActiveProject().catch(() => null)]).then(([m, procs, ctx]) => {
+      if (!alive || !m.data) return;
+      setLoaded({
+        model: m.data, procs: procs.data ?? [], functions: allowedFunctions(ctx?.project.targetSyntaxNotes ?? '', ctx?.files ?? []),
+        ruleFiles: ctx?.files.filter((f) => f.category === 'business-rules' && f.status === 'parsed' && f.config?.purpose === 'rules').length ?? 0,
       });
     });
     return () => { alive = false; };
-  }, [isActive, fileKey, project?.files]);
+  }, [isActive, fileKey]);
+
+  // Recomputed on every approval, decision or export, so each tick reflects the current state.
+  const facts: ModelFacts | null = useMemo(() => {
+    if (!loaded) return null;
+    if (project?.builtIn) {
+      return { sourceTables: loaded.model.tables.filter((t) => t.system === 'CrisMac').length, targetTables: loaded.model.tables.filter((t) => t.system === 'TRAQ').length, mappings: loaded.model.mappings.length, procedures: loaded.procs.length, rules: loaded.ruleFiles };
+    }
+    return computeProgress({ model: loaded.model, procs: loaded.procs, reviewed: selectReviewedMappings({ mappingDecisions, manualMappings: manual }), outputs, functions: loaded.functions, ruleFiles: loaded.ruleFiles, exported: !!exportedAt });
+  }, [loaded, project?.builtIn, mappingDecisions, manual, outputs, exportedAt]);
 
   if (!project) {
     return (

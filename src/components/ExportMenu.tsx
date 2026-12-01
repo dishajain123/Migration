@@ -10,8 +10,8 @@ const ICON: Record<ExportFormat, typeof Download> = { xlsx: FileSpreadsheet, csv
  * Reusable export dropdown. The screen supplies `getDoc` (built lazily on click, so it always reflects the current
  * view) and a file name; encoding lives in domain/exporters.
  */
-export function ExportMenu({ getDoc, baseName, disabled, align = 'right' }: {
-  getDoc: () => ExportDoc | null; baseName: string; disabled?: boolean; align?: 'left' | 'right';
+export function ExportMenu({ getDoc, baseName, disabled, align = 'right', onExported }: {
+  getDoc: () => ExportDoc | null; baseName: string; disabled?: boolean; align?: 'left' | 'right'; onExported?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
@@ -39,6 +39,7 @@ export function ExportMenu({ getDoc, baseName, disabled, align = 'right' }: {
       if (!doc) { setStatus({ ok: false, text: 'Nothing to export yet.' }); return; }
       const out = downloadDoc(format, doc, baseName);
       setStatus({ ok: true, text: `Downloaded ${out.filename} (${out.rows} rows)` });
+      onExported?.();
     } catch (e) {
       setStatus({ ok: false, text: `Export failed: ${e instanceof Error ? e.message : String(e)}` });
     }

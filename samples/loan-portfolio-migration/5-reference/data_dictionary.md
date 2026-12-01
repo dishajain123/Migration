@@ -5,7 +5,7 @@ UCP is the group credit platform (PostgreSQL 15). Both hold the same lending bus
 
 ## Glossary
 - **Days past due (DPD)**: whole days between the next unpaid instalment due date and the run date. Zero when nothing is overdue or no instalment is scheduled.
-- **Asset class**: regulatory classification of a loan from its DPD. LoanServ codes: STD (standard), SMA (special mention account, 31-90 days), SUB (substandard, over 90 days), DBT (doubtful), LSS (loss). UCP uses STANDARD, SPECIAL_MENTION, NON_PERFORMING.
+- **Asset class**: regulatory classification of a loan from its DPD. LoanServ codes: STD (standard), SMA (special mention account, 31-90 days), SUB (substandard, over 90 days), DBT (doubtful), LSS (loss). UCP uses the long names STANDARD, SPECIAL_MENTION, SUB_STANDARD, DOUBTFUL, LOSS (one-to-one translation).
 - **NPA date**: the first run date on which a loan became non-performing (DPD above 90). It is cleared when the loan returns to 90 days or less.
 - **Accrued interest**: interest earned but not yet paid: principal x annual rate / 365 x days since the last payment (or disbursement when nothing was paid).
 - **Segment**: RETAIL, SME or CORPORATE, derived from total active exposure per customer; PRIVATE is assigned manually and must not be overwritten.
@@ -24,8 +24,9 @@ UCP is the group credit platform (PostgreSQL 15). Both hold the same lending bus
 
 ## Migration notes
 - Identity values (CustomerId, LoanAccountId, ...) are preserved so relationships stay intact.
-- UCP-only columns (risk_rating, ifrs9_stage, audit timestamps) are filled by the platform after load; they have no LoanServ source.
-- The UCP regulatory tables (provision_schedule, npa_register) are produced by the platform and are not loaded by the migration.
+- UCP-only columns have no LoanServ source and are loaded explicitly: audit timestamps and risk_rating are constants (load time or NULL), ifrs9_stage is derived from days past due (stage 1 up to 30, stage 2 for 31 to 90, stage 3 above 90).
+- The UCP regulatory tables (provision_schedule, npa_register) receive opening rows from the migration at cut-over: one provision row per loan (1% / 10% / 50% of exposure by stage, policy FIN-IFRS-4) and one NPA register row per loan that has an NPA date. The platform maintains them afterwards.
+- Every LoanServ column is accounted for: migrated, or marked NOT USED (LegacyFlag1, LegacyRefNo).
 - LegacyFlag1 and LegacyRefNo are obsolete and are not migrated.
 - Cut-over rule: DPD, asset class and accrued interest are recalculated in LoanServ as of the cut-over date, then extracted, so the first UCP nightly run does not change them.
 

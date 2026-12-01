@@ -35,4 +35,4 @@ Functions: COALESCE, NULLIF, GREATEST, LEAST, ROUND, ABS, CEIL, FLOOR, UPPER, LO
 |---|---|
 | Days overdue, never negative | `CASE WHEN credit_facility.next_due_on IS NULL THEN 0 WHEN credit_facility.next_due_on >= :as_of_date THEN 0 ELSE (:as_of_date - credit_facility.next_due_on) END` |
 | Default a missing value | `COALESCE(credit_facility.interest_accrued, 0)` |
-| Classify by days past due | `CASE WHEN credit_facility.days_past_due > 90 THEN 'NON_PERFORMING' WHEN credit_facility.days_past_due > 30 THEN 'SPECIAL_MENTION' ELSE 'STANDARD' END` |
+| Classify by days past due | `CASE WHEN credit_facility.days_past_due > 90 THEN 'SUB_STANDARD' WHEN credit_facility.days_past_due > 30 THEN 'SPECIAL_MENTION' ELSE 'STANDARD' END` |

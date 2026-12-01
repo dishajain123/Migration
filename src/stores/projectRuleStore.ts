@@ -10,6 +10,9 @@ import { scopedKey } from '@/services/activeProject';
  */
 interface ProjectRuleState {
   outputs: Record<string, RuleOutput>;
+  /** ISO time the validated export was last downloaded; drives the workflow's Export step. */
+  exportedAt: string | null;
+  markExported: () => void;
   applyAi: (items: ConversionProposal[], by: { provider: string; model: string }) => void;
   edit: (id: string, expression: string, explanation?: string) => void;
   decide: (ids: string[], decision: 'approved' | 'rejected' | null) => void;
@@ -22,6 +25,8 @@ export const useProjectRuleStore = create<ProjectRuleState>()(
   persist(
     (set, get) => ({
       outputs: {},
+      exportedAt: null,
+      markExported() { set({ exportedAt: now() }); },
       applyAi(items, by) {
         const next = { ...get().outputs };
         for (const it of items) next[it.ruleId] = { expression: it.expression, explanation: it.explanation, origin: 'ai', confidence: it.confidence, provider: by.provider, model: by.model, editedAt: now() };

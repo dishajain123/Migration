@@ -4,6 +4,7 @@ Branch,BranchCode,branch,branch_code,DIRECT,,VARCHAR(8),varchar(8)
 Branch,BranchName,branch,branch_name,DIRECT,,NVARCHAR(100),varchar(100)
 Branch,Region,branch,region_code,LOOKUP,"Region name to one-letter code: NORTH=N, SOUTH=S, EAST=E, WEST=W, CENTRAL=C",VARCHAR(20),char(1)
 Branch,OpenedOn,branch,opened_date,DIRECT,,DATE,date
+,,branch,created_at,CONSTANT,Load timestamp of the migration run (now() at load),,timestamp with time zone
 Customer,CustomerId,party,party_id,DIRECT,Identity values are kept so existing facility links stay valid,INT,bigint
 Customer,CustomerNo,party,party_number,DIRECT,,VARCHAR(12),varchar(12)
 Customer,FirstName,party,given_name,DIRECT,,NVARCHAR(60),varchar(60)
@@ -14,38 +15,78 @@ Customer,TaxId,party,tax_identifier,DIRECT,Stored as provided; length must be 10
 Customer,TaxId,party,tax_id_last4,DERIVED,Last four characters of TaxId (one source column feeds two target columns),VARCHAR(12),char(4)
 Customer,Email,party,email_address,DIRECT,Lower-case on load,VARCHAR(120),varchar(120)
 Customer,MobilePhone,party,mobile_number,DERIVED,Remove spaces and dashes; keep a leading + when present,VARCHAR(20),varchar(16)
-Customer,KycStatus,party,kyc_state,LOOKUP,"VERIFIED=VERIFIED, PENDING=IN_REVIEW, EXPIRED=EXPIRED, REJECTED=REJECTED via kyc_state_ref",VARCHAR(10),varchar(12)
+Customer,KycStatus,party,kyc_state,LOOKUP,"VERIFIED=VERIFIED, PENDING=IN_REVIEW, EXPIRED=EXPIRED, REJECTED=REJECTED (same translation as kyc_state_ref.state_code)",VARCHAR(10),varchar(12)
 Customer,SegmentCode,party,segment,LOOKUP,"RETAIL, SME, CORPORATE copied; legacy code PRIV maps to PRIVATE",VARCHAR(10),varchar(12)
+,,party,risk_rating,CONSTANT,NULL at load: assigned by the UCP risk engine on its first nightly run,,smallint
 Customer,BranchId,party,home_branch_id,DIRECT,,INT,bigint
 Customer,CreatedOn,party,onboarded_at,DERIVED,DATETIME has no time zone: interpret as UTC when converting to timestamptz,DATETIME,timestamp with time zone
 Customer,IsActive,party,active_flag,DERIVED,BIT 1/0 to boolean true/false,BIT,boolean
+,,party,created_at,CONSTANT,Load timestamp of the migration run (now() at load),,timestamp with time zone
+,,party,updated_at,CONSTANT,NULL at load: set by UCP on the first change,,timestamp with time zone
 Customer,LegacyFlag1,,,NOT USED,Obsolete flag from the 2009 conversion; not migrated,CHAR(1),
 Product,ProductId,product_catalog,product_id,DIRECT,,INT,bigint
 Product,ProductCode,product_catalog,product_code,DIRECT,,VARCHAR(10),varchar(10)
 Product,ProductName,product_catalog,product_name,DIRECT,,NVARCHAR(80),varchar(80)
 Product,ProductType,product_catalog,product_category,LOOKUP,"TERM=TERM_LOAN, REVOLVING=REVOLVING, OVERDRAFT=OVERDRAFT",VARCHAR(12),varchar(16)
+Product,MaxTermMonths,product_catalog,max_term_months,DIRECT,,SMALLINT,smallint
 LoanAccount,LoanAccountId,credit_facility,facility_id,DIRECT,,INT,bigint
 LoanAccount,AccountNo,credit_facility,facility_number,DIRECT,,VARCHAR(16),varchar(16)
 LoanAccount,CustomerId,credit_facility,party_id,DIRECT,,INT,bigint
 LoanAccount,ProductId,credit_facility,product_id,DIRECT,,INT,bigint
 LoanAccount,BranchId,credit_facility,branch_id,DIRECT,,INT,bigint
 LoanAccount,SanctionAmount,credit_facility,sanctioned_amount,DIRECT,,"DECIMAL(18,2)","numeric(18,2)"
+LoanAccount,OutstandingPrincipal,credit_facility,principal_outstanding,DIRECT,Recalculated as of the cut-over date before extraction,"DECIMAL(18,2)","numeric(18,2)"
+LoanAccount,AccruedInterest,credit_facility,interest_accrued,DERIVED,"COALESCE(AccruedInterest, 0): UCP does not allow NULL here","DECIMAL(18,2)","numeric(18,2)"
+LoanAccount,InterestRate,credit_facility,interest_rate_pct,DIRECT,Annual percentage rate; same scale in both systems,"DECIMAL(7,4)","numeric(7,4)"
 LoanAccount,DisbursementDate,credit_facility,disbursed_on,DIRECT,,DATE,date
 LoanAccount,MaturityDate,credit_facility,matures_on,DIRECT,,DATE,date
 LoanAccount,LastPaymentDate,credit_facility,last_payment_on,DIRECT,,DATE,date
 LoanAccount,NextDueDate,credit_facility,next_due_on,DIRECT,,DATE,date
 LoanAccount,DaysPastDue,credit_facility,days_past_due,DIRECT,Recomputed by usp_CalculateDaysPastDue as of the cut-over date before extraction,INT,integer
-LoanAccount,AssetClass,credit_facility,asset_classification,LOOKUP,"STD=STANDARD, SMA=SPECIAL_MENTION, SUB=NON_PERFORMING, DBT=NON_PERFORMING, LSS=NON_PERFORMING via asset_class_ref",VARCHAR(10),varchar(20)
+LoanAccount,AssetClass,credit_facility,asset_classification,LOOKUP,"STD=STANDARD, SMA=SPECIAL_MENTION, SUB=SUB_STANDARD, DBT=DOUBTFUL, LSS=LOSS (same translation as asset_class_ref.class_code)",VARCHAR(10),varchar(20)
 LoanAccount,NpaDate,credit_facility,npa_since,DIRECT,,DATE,date
 LoanAccount,Status,credit_facility,facility_status,LOOKUP,"ACTIVE=ACTIVE, CLOSED=CLOSED, WRITTENOFF=WRITTEN_OFF",VARCHAR(10),varchar(12)
 LoanAccount,CurrencyCode,credit_facility,currency_code,DIRECT,,CHAR(3),char(3)
+LoanAccount,DaysPastDue,credit_facility,ifrs9_stage,DERIVED,"IFRS 9 stage from days past due: 1 when 30 or fewer, 2 when 31 to 90, 3 when over 90",INT,smallint
+,,credit_facility,created_at,CONSTANT,Load timestamp of the migration run (now() at load),,timestamp with time zone
+,,credit_facility,updated_at,CONSTANT,NULL at load: set by UCP on the first change,,timestamp with time zone
 LoanAccount,LegacyRefNo,,,NOT USED,Reference to the pre-2015 mainframe account; archived outside the migration,VARCHAR(20),
 Repayment,RepaymentId,repayment_event,event_id,DIRECT,,BIGINT,bigint
 Repayment,LoanAccountId,repayment_event,facility_id,DIRECT,,INT,bigint
 Repayment,PaymentDate,repayment_event,paid_on,DIRECT,,DATE,date
+Repayment,PrincipalPaid,repayment_event,principal_amount,DIRECT,,"DECIMAL(18,2)","numeric(18,2)"
+Repayment,InterestPaid,repayment_event,interest_amount,DIRECT,,"DECIMAL(18,2)","numeric(18,2)"
+Repayment,PenaltyPaid,repayment_event,penalty_amount,DIRECT,,"DECIMAL(18,2)","numeric(18,2)"
 Repayment,PaymentMode,repayment_event,payment_channel,LOOKUP,"CASH=BRANCH_CASH, CHEQUE=CHEQUE, NEFT=BANK_TRANSFER, ECS=DIRECT_DEBIT",VARCHAR(10),varchar(12)
+Repayment,ReceiptNo,repayment_event,receipt_reference,DIRECT,,VARCHAR(20),varchar(20)
+,,repayment_event,created_at,CONSTANT,Load timestamp of the migration run (now() at load),,timestamp with time zone
 Collateral,CollateralId,collateral_asset,asset_id,DIRECT,,INT,bigint
 Collateral,LoanAccountId,collateral_asset,facility_id,DIRECT,,INT,bigint
 Collateral,CollateralType,collateral_asset,asset_type,LOOKUP,"PROPERTY=REAL_ESTATE, VEHICLE=VEHICLE, DEPOSIT=CASH_DEPOSIT, SECURITIES=SECURITIES",VARCHAR(12),varchar(16)
 Collateral,MarketValue,collateral_asset,market_value,DIRECT,,"DECIMAL(18,2)","numeric(18,2)"
 Collateral,ValuationDate,collateral_asset,valued_on,DIRECT,,DATE,date
+Collateral,LienStatus,collateral_asset,lien_state,LOOKUP,"LIEN_ACTIVE=ACTIVE, LIEN_RELEASED=RELEASED, LIEN_PENDING=PENDING",VARCHAR(10),varchar(12)
+LookupAssetClass,AssetClassCode,asset_class_ref,class_code,LOOKUP,"STD=STANDARD, SMA=SPECIAL_MENTION, SUB=SUB_STANDARD, DBT=DOUBTFUL, LSS=LOSS",VARCHAR(10),varchar(20)
+LookupAssetClass,Description,asset_class_ref,description,DIRECT,,VARCHAR(60),varchar(80)
+LookupAssetClass,MinDpd,asset_class_ref,min_dpd,DIRECT,,INT,integer
+LookupAssetClass,MaxDpd,asset_class_ref,max_dpd,DIRECT,,INT,integer
+LookupAssetClass,IsNpa,asset_class_ref,non_performing,DERIVED,BIT 1/0 to boolean true/false,BIT,boolean
+LookupCurrency,CurrencyCode,currency_ref,currency_code,DIRECT,,CHAR(3),char(3)
+LookupCurrency,CurrencyName,currency_ref,currency_name,DIRECT,,VARCHAR(40),varchar(40)
+LookupCurrency,MinorUnits,currency_ref,minor_units,DIRECT,,TINYINT,smallint
+LookupKycStatus,KycStatusCode,kyc_state_ref,state_code,LOOKUP,"VERIFIED=VERIFIED, PENDING=IN_REVIEW, EXPIRED=EXPIRED, REJECTED=REJECTED",VARCHAR(10),varchar(12)
+LookupKycStatus,Description,kyc_state_ref,description,DIRECT,,VARCHAR(60),varchar(80)
+LookupKycStatus,AllowsDisbursement,kyc_state_ref,allows_disbursement,DERIVED,BIT 1/0 to boolean true/false,BIT,boolean
+LoanAccount,LoanAccountId,provision_schedule,schedule_id,DIRECT,One opening provision row per loan; the loan id is reused as the row id,INT,bigint
+LoanAccount,LoanAccountId,provision_schedule,facility_id,DIRECT,,INT,bigint
+,,provision_schedule,as_of_date,CONSTANT,Cut-over date of the migration,,date
+LoanAccount,DaysPastDue,provision_schedule,ifrs9_stage,DERIVED,"Same staging as credit_facility.ifrs9_stage: 1 when 30 or fewer, 2 when 31 to 90, 3 when over 90",INT,smallint
+"LoanAccount","OutstandingPrincipal, AccruedInterest",provision_schedule,exposure_at_default,DERIVED,OutstandingPrincipal + COALESCE(AccruedInterest, 0),"DECIMAL(18,2)","numeric(18,2)"
+"LoanAccount","OutstandingPrincipal, AccruedInterest, DaysPastDue",provision_schedule,provision_amount,DERIVED,"Opening provision: 1% of exposure at default when DaysPastDue is 30 or fewer, 10% when 31 to 90, 50% when over 90 (policy FIN-IFRS-4), rounded to 2 decimals",,"numeric(18,2)"
+,,provision_schedule,model_version,CONSTANT,MIG-OPENING-1,,varchar(12)
+LoanAccount,LoanAccountId,npa_register,register_id,DIRECT,Only loans with a non-null NpaDate get a register row,INT,bigint
+LoanAccount,LoanAccountId,npa_register,facility_id,DIRECT,,INT,bigint
+LoanAccount,NpaDate,npa_register,classified_on,DIRECT,,DATE,date
+LoanAccount,AssetClass,npa_register,classification,LOOKUP,"STD=STANDARD, SMA=SPECIAL_MENTION, SUB=SUB_STANDARD, DBT=DOUBTFUL, LSS=LOSS",VARCHAR(10),varchar(20)
+LoanAccount,DaysPastDue,npa_register,days_past_due_at_classification,DIRECT,,INT,integer
+,,npa_register,reviewed_by,CONSTANT,MIGRATION,,varchar(40)
