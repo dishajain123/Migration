@@ -1,0 +1,33 @@
+{
+  "tables": [
+    {
+      "name": "asset_class_ref",
+      "primaryKey": ["class_code"],
+      "columns": [
+        { "name": "class_code", "type": "varchar(20)", "nullable": false },
+        { "name": "description", "type": "varchar(80)", "nullable": false },
+        { "name": "min_dpd", "type": "integer", "nullable": false },
+        { "name": "max_dpd", "type": "integer", "nullable": true },
+        { "name": "non_performing", "type": "boolean", "nullable": false }
+      ]
+    },
+    {
+      "name": "currency_ref",
+      "primaryKey": ["currency_code"],
+      "columns": [
+        { "name": "currency_code", "type": "char(3)", "nullable": false },
+        { "name": "currency_name", "type": "varchar(40)", "nullable": false },
+        { "name": "minor_units", "type": "smallint", "nullable": false }
+      ]
+    },
+    {
+      "name": "kyc_state_ref",
+      "primaryKey": ["state_code"],
+      "columns": [
+        { "name": "state_code", "type": "varchar(12)", "nullable": false },
+        { "name": "description", "type": "varchar(80)", "nullable": false },
+        { "name": "allows_disbursement", "type": "boolean", "nullable": false }
+      ]
+    }
+  ]
+}

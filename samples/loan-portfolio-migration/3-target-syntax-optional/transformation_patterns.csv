@@ -1,0 +1,10 @@
+Pattern,LoanServ (T-SQL) construct,UCP form,Notes
+Null default,ISNULL(x, 0),"COALESCE(x, 0)",Same meaning; COALESCE accepts more than two arguments
+Day difference,"DATEDIFF(DAY, a, b)",(b - a),Both operands must be date; result is an integer number of days
+Current date,GETDATE(),:as_of_date,Rules must be repeatable; use the bound run date
+Bit to boolean,IsActive = 1,CAST(active_flag AS boolean),Flags are boolean in UCP
+String length,LEN(x),LENGTH(x),
+Right characters,"RIGHT(x, 4)","SUBSTR(x, LENGTH(x) - 3)",Last four characters
+Conditional,"IIF(c, a, b)",CASE WHEN c THEN a ELSE b END,
+Rounding,"ROUND(x, 2)","ROUND(x, 2)",Cast to numeric first when x is an integer expression
+Aggregate over rows,"SUM(x) OVER / sub-query",Not supported in a rule,Implement as a derived column in the load

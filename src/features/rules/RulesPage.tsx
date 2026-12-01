@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import { AiInsightPanel } from '@/components/AiInsightPanel';
 import { InfoTip } from '@/components/InfoTip';
 import { useActiveProject } from '@/hooks/useActiveProject';
+import { ConfirmDialog } from '@/components/Dialog';
 import { ConversionWorkspace } from './conversion/ConversionWorkspace';
 import { GenericConversion } from './generic/GenericConversion';
 import { DdMigration } from './conversion/DdMigration';
@@ -74,18 +75,35 @@ function Rules() {
   const [kind, setKind] = useState<RuleKind | ''>('');
   const [status, setStatus] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
   const [q, setQ] = useState('');
+  const [confirmAll, setConfirmAll] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const st = (r: BusinessRule): 'pending' | 'approved' | 'rejected' => decisions[r.id]?.decision ?? 'pending';
+  const visible = (state.data ?? []).filter((r) => (!kind || r.kind === kind) && (status === 'all' || st(r) === status) && `${r.table} ${r.column ?? ''} ${r.text}`.toLowerCase().includes(q.toLowerCase()));
+  const pending = visible.filter((r) => st(r) === 'pending');
+  const approveAll = async () => {
+    setBusy(true);
+    await Promise.all(pending.map((r) => review(r.id, 'approved', 'Bulk approved')));
+    setBusy(false);
+  };
   return (
     <Card>
-      <CardHeader title="Rules" right={<OriginBadge meta={state.meta} />} />
+      <CardHeader title="Rules" right={<span className="flex items-center gap-2">
+        <Button size="sm" variant="success" disabled={pending.length === 0 || busy} onClick={() => setConfirmAll(true)} title="Approves every pending rule in the current list (respects the filters). Rejected and already approved rules are not changed."><Check size={13} /> {busy ? 'Approving…' : `Bulk approve all (${pending.length})`}</Button>
+        <OriginBadge meta={state.meta} />
+      </span>} />
+      <ConfirmDialog
+        open={confirmAll} title="Approve all pending rules?" confirmLabel={`Approve ${pending.length} rule(s)`} onCancel={() => setConfirmAll(false)}
+        body={<>Approves the {pending.length} pending rule(s) in the current list{kind || status !== 'all' || q ? ' (filters applied)' : ''}. Rules you already approved or rejected are not changed.</>}
+        onConfirm={() => void approveAll()}
+      />
       <div className="flex flex-wrap gap-2 border-b border-border p-3">
         <Input placeholder="Search table / column / text..." value={q} onChange={(e) => setQ(e.target.value)} className="w-72" />
         <Select value={kind} onChange={(e) => setKind(e.target.value as RuleKind | '')}><option value="">All kinds</option>{KINDS.map((k) => <option key={k} value={k}>{k}</option>)}</Select>
         <Select value={status} onChange={(e) => setStatus(e.target.value as typeof status)}><option value="all">All statuses</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option></Select>
       </div>
       <AsyncView state={state} isEmpty={(d) => d.length === 0}>
-        {(all) => {
-          const st = (r: BusinessRule) => decisions[r.id]?.decision ?? 'pending';
-          const rows = all.filter((r) => (!kind || r.kind === kind) && (status === 'all' || st(r) === status) && `${r.table} ${r.column ?? ''} ${r.text}`.toLowerCase().includes(q.toLowerCase()));
+        {() => {
+          const rows = visible;
           return (
             <DataTable<BusinessRule> rows={rows} rowKey={(r) => r.id} pageSize={15}
               columns={[

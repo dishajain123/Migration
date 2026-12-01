@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- UCP regulatory reporting tables (populated by the platform, never by the migration load). -->
+<model name="ucp-regulatory" version="2.3">
+  <table name="provision_schedule">
+    <column name="schedule_id" type="bigint" primaryKey="true" nullable="false"/>
+    <column name="facility_id" type="bigint" nullable="false" references="credit_facility.facility_id"/>
+    <column name="as_of_date" type="date" nullable="false"/>
+    <column name="ifrs9_stage" type="smallint" nullable="false"/>
+    <column name="exposure_at_default" type="numeric(18,2)" nullable="false"/>
+    <column name="provision_amount" type="numeric(18,2)" nullable="false"/>
+    <column name="model_version" type="varchar(12)" nullable="true"/>
+  </table>
+  <table name="npa_register">
+    <column name="register_id" type="bigint" primaryKey="true" nullable="false"/>
+    <column name="facility_id" type="bigint" nullable="false" references="credit_facility.facility_id"/>
+    <column name="classified_on" type="date" nullable="false"/>
+    <column name="classification" type="varchar(20)" nullable="false" references="asset_class_ref.class_code"/>
+    <column name="days_past_due_at_classification" type="integer" nullable="false"/>
+    <column name="reviewed_by" type="varchar(40)" nullable="true"/>
+  </table>
+</model>

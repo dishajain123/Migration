@@ -1,13 +1,13 @@
 import type { ColumnDef, ForeignKey, Layer, MappingRow, SheetInfo, SystemKind, TableDef, UnmappedColumn, UploadedRule, WorkbookModel } from '@/types';
 import type { MigrationProject, ProjectFile } from '@/types/project';
-import { looksLikeDdl, parseDdl } from './ddl';
-import { parseJsonSchema } from './analyzeFile';
-import { parseMappingRows, parseRuleRows, parseSchemaRows, readRows } from './tabular';
+import { extractSchema } from './schema';
+import { parseMappingRows, parseRuleRows, readRows } from './tabular';
 
 /*
  * Normalises a project's uploaded files into the shared metadata model (`WorkbookModel`) that every agent reads.
  * The model's `SystemKind` values are internal role keys: 'CrisMac' = the SOURCE system, 'TRAQ' = the TARGET system,
- * whatever the project calls them. Display names come from the project (`project.source.name` / `.target.name`).
+ * whatever the project calls them. Source files only ever define source tables and target files only target tables, so
+ * the two sides never mix. Display names come from the project (`project.source.name` / `.target.name`).
  * Each table, column, mapping and rule keeps the uploaded file name and row as provenance in `sheet` / `rowNo`.
  */
 export const SOURCE_ROLE: SystemKind = 'CrisMac';
@@ -49,40 +49,20 @@ export function buildProjectModel(project: Pick<MigrationProject, 'source' | 'ta
   const gaps: string[] = [];
   const ordered = [...files].sort((a, b) => a.name.localeCompare(b.name));
 
-  // Pass 1: declared structure (DDL, schema lists, JSON). Defines which columns exist and their types.
+  // Pass 1: declared structure (DDL, schema lists, JSON, XML). Defines which columns exist, their types, nullability and keys.
   for (const f of ordered) {
-    if (f.status !== 'parsed' && f.status !== 'needs-config') continue;
+    if (f.status !== 'parsed') continue;
     const role = f.category === 'source' ? SOURCE_ROLE : f.category === 'target' ? TARGET_ROLE : null;
     if (!role) continue;
-    if (f.format === 'sql' && looksLikeDdl(f.content)) {
-      const ddl = parseDdl(f.content);
-      for (const t of ddl.tables) {
-        const td = ensureTable(role, t.name, f.name);
-        t.columns.forEach((c) => addColumn(td, c.name, c.dataType, c.nullable, f.name, c.line));
-        if (t.primaryKey.length) td.primaryKey = t.primaryKey;
-      }
-      ddl.foreignKeys.forEach((fk, i) => foreignKeys.push({ id: `${f.name}:fk${i}`, fromTable: fk.fromTable, fromColumn: fk.fromColumn, toTable: fk.toTable, toColumn: fk.toColumn, sheet: f.name, rowNo: fk.line }));
-      sheets.push({ name: f.name, rowCount: ddl.tables.length, banner: `DDL (${role === SOURCE_ROLE ? project.source.name : project.target.name})`, kind: 'other', inScope: true });
-    } else if (f.format === 'json') {
-      const js = parseJsonSchema(f.content);
-      if (!js) continue;
-      for (const t of js) {
-        const td = ensureTable(role, t.name, f.name);
-        t.columns.forEach((c, i) => addColumn(td, c.name, c.dataType, c.nullable, f.name, i + 1));
-        if (t.primaryKey.length) td.primaryKey = t.primaryKey;
-      }
-      sheets.push({ name: f.name, rowCount: js.length, banner: 'JSON schema', kind: 'other', inScope: true });
-    } else if ((f.format === 'csv' || f.format === 'tsv') && f.config?.purpose === 'schema') {
-      const rows = parseSchemaRows(readRows(f.content), f.config);
-      const pk = new Map<string, string[]>();
-      for (const r of rows) {
-        const td = ensureTable(role, r.table, f.name);
-        addColumn(td, r.column, r.dataType, r.nullable, f.name, r.rowNo);
-        if (r.primaryKey) pk.set(td.name, [...(pk.get(td.name) ?? []), r.column]);
-      }
-      for (const [name, cols] of pk) ensureTable(role, name).primaryKey = cols;
-      sheets.push({ name: f.name, rowCount: rows.length, banner: 'Table / column list', kind: 'other', inScope: true });
+    const schema = extractSchema(f);
+    if (!schema) continue;
+    for (const t of schema.tables) {
+      const td = ensureTable(role, t.name, f.name);
+      t.columns.forEach((c) => addColumn(td, c.name, c.dataType, c.nullable, f.name, c.line));
+      if (t.primaryKey.length) td.primaryKey = t.primaryKey;
     }
+    schema.foreignKeys.forEach((fk, i) => foreignKeys.push({ id: `${role}:${f.name}:fk${i}`, fromTable: fk.fromTable, fromColumn: fk.fromColumn, toTable: fk.toTable, toColumn: fk.toColumn, system: role, sheet: f.name, rowNo: fk.line }));
+    sheets.push({ name: f.name, rowCount: schema.tables.length, banner: `${f.format.toUpperCase()} data model (${role === SOURCE_ROLE ? project.source.name : project.target.name})`, kind: 'other', inScope: true });
   }
 
   // Pass 2: mappings and rules. Tables or columns named only here are created so the lineage stays complete.
@@ -130,14 +110,15 @@ export function buildProjectModel(project: Pick<MigrationProject, 'source' | 'ta
   }
 
   const hasRole = (role: SystemKind) => [...tables.values()].some((t) => t.system === role && t.columns.length > 0);
-  if (!hasRole(SOURCE_ROLE)) gaps.push(`No ${project.source.name || 'source'} data model uploaded (DDL, schema list or JSON schema in the Source category).`);
-  if (!hasRole(TARGET_ROLE)) gaps.push(`No ${project.target.name || 'target'} data model uploaded (DDL, schema list or JSON schema in the Target category).`);
-  if (!mappings.length) gaps.push('No source-to-target mapping uploaded; Agent 4 can only suggest mappings, and lineage has no edges.');
-  if (!files.some((f) => f.format === 'sql' && (f.category === 'source' || f.category === 'business-rules') && f.status === 'parsed')) gaps.push('No procedure or business-logic SQL uploaded; Agent 3 and rule conversion have nothing to analyse.');
-  gaps.push('Only structure stated in uploaded files is shown. Primary keys, foreign keys and relationships appear only when declared.');
+  if (!hasRole(SOURCE_ROLE)) gaps.push(`No ${project.source.name || 'source'} data model uploaded (DDL, table list, JSON or XML schema in the Source category).`);
+  if (!hasRole(TARGET_ROLE)) gaps.push(`No ${project.target.name || 'target'} data model uploaded (DDL, table list, JSON or XML schema in the Target category).`);
+  if (!mappings.length) gaps.push('No source-to-target mapping uploaded; Agent 4 suggests mappings from names, types and keys, and lineage has no edges until mappings are approved.');
+  if (!files.some((f) => f.format === 'sql' && (f.category === 'source' || f.category === 'business-rules') && f.status === 'parsed' && !f.stats)) gaps.push('No procedure or business-logic SQL uploaded; Agent 3 and rule conversion have nothing to analyse.');
+  if (!files.some((f) => f.category === 'target-syntax') && !files.some((f) => f.category === 'documentation')) gaps.push('No target syntax or reference documentation uploaded; generated rules use only the target metadata and the notes entered in the project.');
+  gaps.push('Only structure stated in uploaded files is shown. Primary keys, foreign keys, nullability and types appear only when declared; unique/check constraints and defaults are not read.');
 
   return {
-    tables: [...tables.values()], mappings, unmapped, daRules: [], decisionRows: [], sheets, outOfScope: [], foreignKeys, rules, gaps,
+    tables: [...tables.values()], mappings, unmapped, daRules: [], decisionRows: [], sheets, outOfScope: [], foreignKeys, rules, gaps, generic: true,
     loadedAt: new Date().toISOString(),
   };
 }

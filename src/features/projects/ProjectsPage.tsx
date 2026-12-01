@@ -5,13 +5,11 @@ import { ConfirmDialog } from '@/components/Dialog';
 import { Badge, Button, Card, PageHeader } from '@/components/ui';
 import { useProjectStore } from '@/stores/projectStore';
 import type { ProjectSummary } from '@/types/project';
-import { ProjectForm } from './ProjectForm';
 
 /** All migration projects. Each is isolated: its files, mappings, rules, decisions and chat live only inside it. */
 export function ProjectsPage() {
-  const { projects, status, error, activeId, load, create, remove, activate } = useProjectStore();
+  const { projects, status, error, activeId, load, remove, activate } = useProjectStore();
   const navigate = useNavigate();
-  const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<ProjectSummary | null>(null);
 
   useEffect(() => { void load(); }, [load]);
@@ -21,7 +19,7 @@ export function ProjectsPage() {
       <PageHeader
         title="Migration projects"
         description="Each project has its own source and target, files, mappings, rules and AI context. Switching reloads the app so nothing leaks between projects."
-        right={<Button onClick={() => setCreating(true)}><FolderPlus size={14} /> New project</Button>}
+        right={<Button onClick={() => navigate('/projects/new')}><FolderPlus size={14} /> New project</Button>}
       />
       {status === 'loading' && <p className="text-sm text-muted" role="status">Loading projects…</p>}
       {status === 'error' && <p className="text-sm text-warn" role="alert">{error} Only the bundled sample is available until the gateway is running.</p>}
@@ -45,7 +43,6 @@ export function ProjectsPage() {
           </Card>
         ))}
       </div>
-      {creating && <ProjectForm open onClose={() => setCreating(false)} onSubmit={async (input) => { const id = await create(input); if (id) navigate(`/projects/${encodeURIComponent(id)}`); return !!id; }} />}
       <ConfirmDialog
         open={!!deleting} title="Delete project?" tone="danger" confirmLabel="Delete project" onCancel={() => setDeleting(null)}
         body={<>This permanently deletes <b>{deleting?.name}</b> and all its uploaded files from the server. Local review decisions in this browser for it stay until you clear site data.</>}

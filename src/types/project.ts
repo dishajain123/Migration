@@ -1,14 +1,17 @@
 // Migration project models. Shared by the browser and the gateway (server/src/projects). Mirror in Pydantic later.
 
 export const FILE_CATEGORIES = [
-  'source', 'target', 'mapping', 'business-rules', 'documentation', 'sample-data', 'output-template', 'context',
+  'source', 'target', 'target-syntax', 'mapping', 'business-rules', 'documentation', 'sample-data', 'output-template', 'context',
 ] as const;
 export type FileCategory = typeof FILE_CATEGORIES[number];
 
 export const FILE_CATEGORY_LABEL: Record<FileCategory, string> = {
-  source: 'Source model', target: 'Target model', mapping: 'Source-to-target mapping', 'business-rules': 'Business rules / SQL',
+  source: 'Source model', target: 'Target model', 'target-syntax': 'Target syntax / reference', mapping: 'Source-to-target mapping', 'business-rules': 'Business rules / SQL',
   documentation: 'Documentation', 'sample-data': 'Sample data', 'output-template': 'Output template', context: 'Supporting context',
 };
+
+/** What was read from a data-model file: used for validation, preview headers and the "is this model usable" check. */
+export interface SchemaStats { tables: number; columns: number; primaryKeys: number; foreignKeys: number }
 
 export type FileFormat = 'csv' | 'tsv' | 'sql' | 'json' | 'xml' | 'yaml' | 'text' | 'markdown' | 'xlsx' | 'pdf' | 'unknown';
 
@@ -43,6 +46,8 @@ export interface ProjectFileMeta {
   /** True when `content` is base64 (binary formats), false for decoded text. */
   binary: boolean;
   config?: TabularConfig;
+  /** Set when the file defines tables (DDL, schema CSV/sheet, JSON or XML schema). */
+  stats?: SchemaStats;
 }
 export interface ProjectFile extends ProjectFileMeta { content: string }
 

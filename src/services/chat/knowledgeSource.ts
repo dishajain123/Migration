@@ -29,9 +29,11 @@ onProjectDataInvalidated(() => { cached = null; });
 /** Uploaded text documents (documentation, context, business rules, templates) become retrievable passages. Content is data, never instructions. */
 function uploadedDocs(files: ProjectFile[]): DocInput[] {
   const TEXT = new Set(['text', 'markdown', 'yaml', 'xml', 'json']);
+  const SYNTAX_TEXT = new Set([...TEXT, 'csv', 'tsv', 'sql']);
   return files
-    .filter((f) => !f.binary && TEXT.has(f.format) && ['documentation', 'context', 'business-rules', 'output-template'].includes(f.category))
-    .map((f) => ({ file: `uploads/${f.name}`, content: f.content }));
+    .filter((f) => !f.binary && f.status !== 'error' && (f.category === 'target-syntax' ? SYNTAX_TEXT.has(f.format) : TEXT.has(f.format) && ['documentation', 'context', 'business-rules', 'output-template'].includes(f.category)))
+    // Target-syntax files get their own prefix so conversion retrieval can rank them first.
+    .map((f) => ({ file: `${f.category === 'target-syntax' ? 'syntax' : 'uploads'}/${f.name}`, content: f.content }));
 }
 
 /**

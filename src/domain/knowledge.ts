@@ -555,7 +555,15 @@ function docChunks(doc: DocInput): KnowledgeChunk[] {
     if (body.length < 40) return;
     const pieces: string[] = [];
     let cur = '';
-    for (const para of body.split('\n\n')) {
+    // A paragraph longer than a chunk (CSV, SQL or a spec with no blank lines) is split on line breaks so none of it is lost.
+    const paras = body.split('\n\n').flatMap((para) => {
+      if (para.length <= 900) return [para];
+      const parts: string[] = []; let acc = '';
+      for (const ln of para.split('\n')) { if (acc && acc.length + ln.length > 900) { parts.push(acc); acc = ln; } else acc = acc ? `${acc}\n${ln}` : ln; }
+      if (acc) parts.push(acc);
+      return parts;
+    });
+    for (const para of paras) {
       if (cur && cur.length + para.length > 900) { pieces.push(cur); cur = para; } else cur = cur ? `${cur}\n\n${para}` : para;
     }
     if (cur) pieces.push(cur);

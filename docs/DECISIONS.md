@@ -15,6 +15,6 @@
 13. Open: auth model, whether DI_WORKFLOWS belongs in scope.
 14. **Generic by projects (supersedes 1–3 for non-sample projects)**: the workbook is the source of truth only for the sample profile; other projects are built from uploads. All agents share one normalised model (`WorkbookModel`) behind `getWorkbook()`.
 15. **Project switch = page reload** to guarantee isolation of module caches and persisted stores; sample project keeps its legacy storage keys.
-16. **No XLSX/PDF parsing** (no dependency); such files are stored and the user exports CSV/text.
+16. **Excel is read by a small built-in reader** (`domain/ingest/xlsx.ts`, zip + sheet XML via `DecompressionStream`, no dependency): each sheet becomes a CSV file `book.xlsx [Sheet]`. PDFs are stored only (no parser); users upload their text. XML data models use a built-in tree reader (`xml.ts`), not the DOM.
 17. **Generic rule conversion is AI-drafted and deterministically validated**; system-specific engines are profile adapters. Exports follow uploaded templates; validated export excludes anything with a blocking issue.
 18. **AI sees project content only with explicit per-project consent** (`allowAiContext`), enforced in one client wrapper.

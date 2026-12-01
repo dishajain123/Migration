@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { getActiveProjectId, setActiveProjectId } from '@/services/activeProject';
 import { invalidateProjectData, SAMPLE_PROJECT } from '@/services/projectData';
-import { findDuplicate, readProjectFile, reprocess } from '@/services/projectFiles';
+import { findDuplicate, readProjectFiles, reprocess } from '@/services/projectFiles';
 import { projectsClient } from '@/services/projectsClient';
 import { SAMPLE_PROJECT_ID, type FileCategory, type ProjectFile, type ProjectInput, type ProjectSummary, type TabularConfig } from '@/types/project';
 
@@ -16,10 +16,12 @@ interface ProjectState {
   activeId: string;
   load: () => Promise<void>;
   create: (input: ProjectInput) => Promise<string | null>;
+  /** Create a project and save the already-parsed files in one go. The project is kept even if some files fail to save (listed in `failed`). */
+  createWithFiles: (input: ProjectInput, files: ProjectFile[]) => Promise<{ id: string | null; failed: UploadOutcome[] }>;
   update: (id: string, input: ProjectInput) => Promise<boolean>;
   remove: (id: string) => Promise<boolean>;
   /** Make a project the active one. Reloads the page so every cache and store starts clean for it. */
-  activate: (id: string) => void;
+  activate: (id: string, path?: string) => void;
   upload: (id: string, files: File[], category: FileCategory, opts?: { replace?: boolean; replaceId?: string }) => Promise<UploadOutcome[]>;
   setCategory: (id: string, fileId: string, category: FileCategory) => Promise<string | null>;
   configure: (id: string, fileId: string, config: TabularConfig) => Promise<string | null>;
@@ -59,6 +61,18 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
       return r.data.id;
     },
 
+    async createWithFiles(input, files) {
+      const id = await get().create(input);
+      if (!id) return { id: null, failed: [] };
+      const failed: UploadOutcome[] = [];
+      for (const f of files) {
+        const r = await projectsClient.saveFile(id, f);
+        if (!r.data) failed.push({ name: f.name, ok: false, message: r.error?.message ?? 'Upload failed.' });
+      }
+      await get().load();
+      return { id, failed };
+    },
+
     async update(id, input) {
       const r = await projectsClient.update(id, input);
       if (!r.data) { set({ error: r.error?.message ?? 'Could not save the project.' }); return false; }
@@ -76,10 +90,10 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
       return true;
     },
 
-    activate(id) {
-      if (id === getActiveProjectId()) return;
+    activate(id, path = '') {
+      if (id === getActiveProjectId() && !path) return;
       setActiveProjectId(id);
-      window.location.assign(`${import.meta.env.BASE_URL}`);
+      window.location.assign(`${import.meta.env.BASE_URL}${path}`);
     },
 
     async upload(id, files, category, opts) {
@@ -89,13 +103,15 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
           const current = get().projects.find((p) => p.id === id)?.files ?? [];
           const target = opts?.replaceId ? current.find((f) => f.id === opts.replaceId) : undefined;
           const keepId = target?.id ?? (opts?.replace ? findDuplicate(current, file.name, '').sameName?.id : undefined);
-          const pf = await readProjectFile(file, target?.category ?? category, keepId);
-          const others = current.filter((f) => f.id !== keepId);
-          const check = findDuplicate(others, file.name, pf.hash);
-          if (check.sameContent) { out.push({ name: file.name, ok: false, message: `Same content as "${check.sameContent.name}"; not added.` }); continue; }
-          if (check.sameName) { out.push({ name: file.name, ok: false, message: 'A file with this name exists. Use Replace on that file to overwrite it.' }); continue; }
-          const r = await projectsClient.saveFile(id, pf);
-          out.push(r.data ? { name: file.name, ok: true, message: pf.note } : { name: file.name, ok: false, message: r.error?.message ?? 'Upload failed.' });
+          // One upload can yield several files (each Excel sheet is its own file).
+          for (const pf of await readProjectFiles(file, target?.category ?? category, keepId)) {
+            const others = current.filter((f) => f.id !== pf.id);
+            const check = findDuplicate(others, pf.name, pf.hash);
+            if (check.sameContent) { out.push({ name: pf.name, ok: false, message: `Same content as "${check.sameContent.name}"; not added.` }); continue; }
+            if (check.sameName) { out.push({ name: pf.name, ok: false, message: 'A file with this name exists. Use Replace on that file to overwrite it.' }); continue; }
+            const r = await projectsClient.saveFile(id, pf);
+            out.push(r.data ? { name: pf.name, ok: pf.status !== 'error', message: pf.note } : { name: pf.name, ok: false, message: r.error?.message ?? 'Upload failed.' });
+          }
         } catch (e) {
           out.push({ name: file.name, ok: false, message: e instanceof Error ? e.message : 'Could not read the file.' });
         }

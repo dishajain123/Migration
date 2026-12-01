@@ -10,6 +10,7 @@ import { DataModelPage } from './features/dataModel/DataModelPage';
 import { LineagePage } from './features/lineage/LineagePage';
 import { MappingPage } from './features/mapping/MappingPage';
 import { ProceduresPage } from './features/procedures/ProceduresPage';
+import { NewProjectPage } from './features/projects/NewProjectPage';
 import { ProjectsPage } from './features/projects/ProjectsPage';
 import { ProjectWorkspacePage } from './features/projects/ProjectWorkspacePage';
 import { RulesPage } from './features/rules/RulesPage';
@@ -33,6 +34,7 @@ export function App() {
           <Route path="mapping" element={<MappingPage />} />
           <Route path="rules" element={<RulesPage />} />
           <Route path="projects" element={<ProjectsPage />} />
+          <Route path="projects/new" element={<NewProjectPage />} />
           <Route path="projects/:id" element={<ProjectWorkspacePage />} />
           <Route path="ai-settings" element={<AiSettingsPage />} />
           <Route path="*" element={<div className="p-6 text-muted">Page not found.</div>} />

@@ -161,6 +161,14 @@ function poolFor(model: WorkbookModel, t: TableDef): { items: PoolItem[]; source
   if (t.layer === 'MART') {
     for (const st of model.tables) if (st.layer === 'STAGING' && feeders.has(st.name.toUpperCase())) for (const c of st.columns) add(st.name, c.name, c.dataType, 'staging-feeder');
   }
+  // 4) Uploaded projects: with no (or partial) mapping rows, every column of the source data model is a candidate, so the
+  //    uploaded source and target schemas alone are enough to get suggestions. Never used for the bundled workbook.
+  if (model.generic) {
+    for (const st of model.tables) {
+      if (st.system === 'TRAQ') continue;
+      for (const c of st.columns) if (!usedByThisTable.has(colKey(st.name.toUpperCase(), c.name.toUpperCase()))) add(st.name, c.name, c.dataType, 'source-schema');
+    }
+  }
   return { items, sourceTables: Array.from(feeders).sort() };
 }
 
@@ -214,8 +222,27 @@ export const PROFILE_MIN = 0.3;
 /** Per-candidate inputs from the opt-in profile / embedding index. Absent in workbook-only mode. */
 interface Enrich { profileScore: number; profileSignals: string[]; embedCos?: number; embedUsesProfile: boolean }
 
+/** Declared key roles, per side (`src:`/`tgt:` + table + column, lower-case). Only uploaded projects declare keys. */
+function keyRoles(model: WorkbookModel): Map<string, 'pk' | 'fk'> {
+  return memo(model, 'engine:keyRoles', () => {
+    const out = new Map<string, 'pk' | 'fk'>();
+    const side = (s: string) => (s === 'TRAQ' ? 'tgt' : 'src');
+    for (const t of model.tables) for (const c of t.primaryKey ?? []) out.set(`${side(t.system)}:${t.name}.${c}`.toLowerCase(), 'pk');
+    for (const fk of model.foreignKeys ?? []) {
+      const k = `${side(fk.system ?? 'CrisMac')}:${fk.fromTable}.${fk.fromColumn}`.toLowerCase();
+      if (!out.has(k)) out.set(k, 'fk');
+    }
+    return out;
+  });
+}
+
+/** Weight of agreeing declared key roles (both primary keys / both foreign keys) and of a resembling table name. Uploaded projects only. */
+const KEY_BONUS = 0.05;
+const TABLE_BONUS = 0.03;
+
 function scoreCandidate(
   model: WorkbookModel, p: PoolItem, targetCanon: Set<string>, targetNorm: string, targetType: string, evidence: EvidenceText[], enrich?: Enrich,
+  target?: { table: string; column: string },
 ): CandidateTrace {
   const tp = parseType(targetType);
   const sp = parseType(p.type);
@@ -231,8 +258,17 @@ function scoreCandidate(
   const precedent = viaLookup ? dateKeyPrecedents(model).slice(0, 2).map((m) => `Workbook precedent for date key -> DATE: ${describeRow(m)}`) : [];
   // Only candidate-specific evidence (a remark/rule/procedure naming the column, or this exact pair documented elsewhere) adds score.
   // The general date-key precedent shows the conversion is documented practice but adds nothing, so it never outranks a documented pair.
-  const supporting = nameScore >= EVIDENCE_NAME_FLOOR ? [...textHits, ...reuse] : [];
-  const contextBonus = supporting.length ? EVIDENCE_BONUS : 0;
+  const structural: string[] = [];
+  let structuralBonus = 0;
+  if (model.generic && target && nameScore >= EVIDENCE_NAME_FLOOR) {
+    const roles = keyRoles(model);
+    const sr = roles.get(`src:${p.table}.${p.column}`.toLowerCase());
+    const tr = roles.get(`tgt:${target.table}.${target.column}`.toLowerCase());
+    if (sr && sr === tr) { structuralBonus += KEY_BONUS; structural.push(`Both are declared ${sr === 'pk' ? 'primary' : 'foreign'} keys`); }
+    if (jaccard(canonTokens(model, p.table), canonTokens(model, target.table)) >= 0.5) { structuralBonus += TABLE_BONUS; structural.push(`Table names resemble each other (${p.table} / ${target.table})`); }
+  }
+  const supporting = nameScore >= EVIDENCE_NAME_FLOOR ? [...textHits, ...reuse, ...structural] : [];
+  const contextBonus = (textHits.length || reuse.length) && nameScore >= EVIDENCE_NAME_FLOOR ? EVIDENCE_BONUS + structuralBonus : structuralBonus;
   // Opt-in signals. Both are 0 unless the user supplied a profile / embedding index, so workbook-only scores are unchanged.
   const profileBonus = enrich && enrich.profileScore >= PROFILE_MIN ? PROFILE_WEIGHT * enrich.profileScore : 0;
   // Like workbook evidence, an embedding supports a match but never makes one on its own: it needs name similarity,
@@ -336,7 +372,7 @@ export function analyseTable(model: WorkbookModel, tableName: string, procs?: Pr
         const cos = embeddingSimilarity(embeddings, { table: t.name, column: u.targetColumn }, { table: p.table, column: p.column });
         return { profileScore: ps.score, profileSignals: ps.signals, embedCos: cos, embedUsesProfile: !!embeddings?.usesProfile };
       };
-      const scored = items.map((p) => scoreCandidate(model, p, tc, tn, u.targetType, evidence, enrichFor(p))).sort((a, b) => b.score - a.score);
+      const scored = items.map((p) => scoreCandidate(model, p, tc, tn, u.targetType, evidence, enrichFor(p), { table: t.name, column: u.targetColumn })).sort((a, b) => b.score - a.score);
       const accepted = scored.filter((c) => c.accepted);
       const declared = u.reason.split(',').map((x) => x.trim().toUpperCase()).filter(Boolean).every((x) => NONFEED.has(x)) && u.reason !== 'no mapping row in workbook';
       let status: ColumnMappingStatus;

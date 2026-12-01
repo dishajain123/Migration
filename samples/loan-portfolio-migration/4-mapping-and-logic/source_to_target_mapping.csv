@@ -1,0 +1,51 @@
+Source Table,Source Column,Target Table,Target Column,Mapping Type,Transformation,Source Data Type,Target Data Type
+Branch,BranchId,branch,branch_id,DIRECT,,INT,bigint
+Branch,BranchCode,branch,branch_code,DIRECT,,VARCHAR(8),varchar(8)
+Branch,BranchName,branch,branch_name,DIRECT,,NVARCHAR(100),varchar(100)
+Branch,Region,branch,region_code,LOOKUP,"Region name to one-letter code: NORTH=N, SOUTH=S, EAST=E, WEST=W, CENTRAL=C",VARCHAR(20),char(1)
+Branch,OpenedOn,branch,opened_date,DIRECT,,DATE,date
+Customer,CustomerId,party,party_id,DIRECT,Identity values are kept so existing facility links stay valid,INT,bigint
+Customer,CustomerNo,party,party_number,DIRECT,,VARCHAR(12),varchar(12)
+Customer,FirstName,party,given_name,DIRECT,,NVARCHAR(60),varchar(60)
+Customer,LastName,party,family_name,DIRECT,,NVARCHAR(80),varchar(80)
+"Customer","FirstName, LastName",party,display_name,DERIVED,FirstName + ' ' + LastName with a single space; trim both parts,NVARCHAR(140),varchar(145)
+Customer,DateOfBirth,party,birth_date,DIRECT,,DATE,date
+Customer,TaxId,party,tax_identifier,DIRECT,Stored as provided; length must be 10 to 12 characters,VARCHAR(12),varchar(12)
+Customer,TaxId,party,tax_id_last4,DERIVED,Last four characters of TaxId (one source column feeds two target columns),VARCHAR(12),char(4)
+Customer,Email,party,email_address,DIRECT,Lower-case on load,VARCHAR(120),varchar(120)
+Customer,MobilePhone,party,mobile_number,DERIVED,Remove spaces and dashes; keep a leading + when present,VARCHAR(20),varchar(16)
+Customer,KycStatus,party,kyc_state,LOOKUP,"VERIFIED=VERIFIED, PENDING=IN_REVIEW, EXPIRED=EXPIRED, REJECTED=REJECTED via kyc_state_ref",VARCHAR(10),varchar(12)
+Customer,SegmentCode,party,segment,LOOKUP,"RETAIL, SME, CORPORATE copied; legacy code PRIV maps to PRIVATE",VARCHAR(10),varchar(12)
+Customer,BranchId,party,home_branch_id,DIRECT,,INT,bigint
+Customer,CreatedOn,party,onboarded_at,DERIVED,DATETIME has no time zone: interpret as UTC when converting to timestamptz,DATETIME,timestamp with time zone
+Customer,IsActive,party,active_flag,DERIVED,BIT 1/0 to boolean true/false,BIT,boolean
+Customer,LegacyFlag1,,,NOT USED,Obsolete flag from the 2009 conversion; not migrated,CHAR(1),
+Product,ProductId,product_catalog,product_id,DIRECT,,INT,bigint
+Product,ProductCode,product_catalog,product_code,DIRECT,,VARCHAR(10),varchar(10)
+Product,ProductName,product_catalog,product_name,DIRECT,,NVARCHAR(80),varchar(80)
+Product,ProductType,product_catalog,product_category,LOOKUP,"TERM=TERM_LOAN, REVOLVING=REVOLVING, OVERDRAFT=OVERDRAFT",VARCHAR(12),varchar(16)
+LoanAccount,LoanAccountId,credit_facility,facility_id,DIRECT,,INT,bigint
+LoanAccount,AccountNo,credit_facility,facility_number,DIRECT,,VARCHAR(16),varchar(16)
+LoanAccount,CustomerId,credit_facility,party_id,DIRECT,,INT,bigint
+LoanAccount,ProductId,credit_facility,product_id,DIRECT,,INT,bigint
+LoanAccount,BranchId,credit_facility,branch_id,DIRECT,,INT,bigint
+LoanAccount,SanctionAmount,credit_facility,sanctioned_amount,DIRECT,,"DECIMAL(18,2)","numeric(18,2)"
+LoanAccount,DisbursementDate,credit_facility,disbursed_on,DIRECT,,DATE,date
+LoanAccount,MaturityDate,credit_facility,matures_on,DIRECT,,DATE,date
+LoanAccount,LastPaymentDate,credit_facility,last_payment_on,DIRECT,,DATE,date
+LoanAccount,NextDueDate,credit_facility,next_due_on,DIRECT,,DATE,date
+LoanAccount,DaysPastDue,credit_facility,days_past_due,DIRECT,Recomputed by usp_CalculateDaysPastDue as of the cut-over date before extraction,INT,integer
+LoanAccount,AssetClass,credit_facility,asset_classification,LOOKUP,"STD=STANDARD, SMA=SPECIAL_MENTION, SUB=NON_PERFORMING, DBT=NON_PERFORMING, LSS=NON_PERFORMING via asset_class_ref",VARCHAR(10),varchar(20)
+LoanAccount,NpaDate,credit_facility,npa_since,DIRECT,,DATE,date
+LoanAccount,Status,credit_facility,facility_status,LOOKUP,"ACTIVE=ACTIVE, CLOSED=CLOSED, WRITTENOFF=WRITTEN_OFF",VARCHAR(10),varchar(12)
+LoanAccount,CurrencyCode,credit_facility,currency_code,DIRECT,,CHAR(3),char(3)
+LoanAccount,LegacyRefNo,,,NOT USED,Reference to the pre-2015 mainframe account; archived outside the migration,VARCHAR(20),
+Repayment,RepaymentId,repayment_event,event_id,DIRECT,,BIGINT,bigint
+Repayment,LoanAccountId,repayment_event,facility_id,DIRECT,,INT,bigint
+Repayment,PaymentDate,repayment_event,paid_on,DIRECT,,DATE,date
+Repayment,PaymentMode,repayment_event,payment_channel,LOOKUP,"CASH=BRANCH_CASH, CHEQUE=CHEQUE, NEFT=BANK_TRANSFER, ECS=DIRECT_DEBIT",VARCHAR(10),varchar(12)
+Collateral,CollateralId,collateral_asset,asset_id,DIRECT,,INT,bigint
+Collateral,LoanAccountId,collateral_asset,facility_id,DIRECT,,INT,bigint
+Collateral,CollateralType,collateral_asset,asset_type,LOOKUP,"PROPERTY=REAL_ESTATE, VEHICLE=VEHICLE, DEPOSIT=CASH_DEPOSIT, SECURITIES=SECURITIES",VARCHAR(12),varchar(16)
+Collateral,MarketValue,collateral_asset,market_value,DIRECT,,"DECIMAL(18,2)","numeric(18,2)"
+Collateral,ValuationDate,collateral_asset,valued_on,DIRECT,,DATE,date

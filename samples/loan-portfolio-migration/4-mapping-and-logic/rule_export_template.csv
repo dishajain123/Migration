@@ -1,0 +1,2 @@
+Rule ID,Source Table,Source Column,Target Table,Target Column,Target Expression,Explanation,Provenance,Status,Reviewed By,Effective Date
+EXAMPLE-001,LoanAccount,DaysPastDue,credit_facility,days_past_due,"CASE WHEN credit_facility.next_due_on IS NULL THEN 0 ELSE 0 END",Example row showing the layout only,usp_Example.sql:1,Approved,j.smith,2024-01-01

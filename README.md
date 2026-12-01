@@ -13,7 +13,7 @@ AI-assisted migration of data models and business rules between **any** source a
 Create project → configure source/target → upload files (set category; pick columns when a CSV is not recognised) → parse and normalise → **Data Model** → **Lineage** / **Procedures** → **Mapping** (review, approve) → **Rules** (convert, validate, export). Switching project reloads the app so nothing leaks between projects.
 
 ## Supported uploads
-CSV/TSV (table-column lists, source-to-target mappings, rule lists), SQL/DDL (CREATE TABLE with keys; procedures are analysed as text, never executed), JSON schema (`{ "tables": [{ name, columns: [{ name, type, nullable }] }] }`), TXT/MD/XML/YAML as project knowledge. XLSX/PDF are stored but not read: export to CSV/text. Categories: source, target, mapping, business rules, documentation, sample data, output template, context.
+Data models (source and target, uploaded when creating the project): SQL DDL (CREATE TABLE with PK/FK), CSV or Excel table lists (Table, Column, Type, Nullable, PK, References), JSON schema (`{ "tables": [{ name, columns: [{ name, type, nullable, references }] }] }`), XML (`<table><column/></table>`) or XSD. Also: source-to-target mapping and rule lists (CSV/Excel), SQL procedures (analysed as text, never executed), and optional target syntax (spec, DSL, templates, function list as text/Markdown/JSON/CSV, or typed notes). PDFs are stored but not read: upload their text. Excel sheets become one file each.
 
 ## AI
 Optional and explicit: a project must allow sending its content to the provider. Only retrieved excerpts are sent; model output is validated against the project's metadata and is never auto-approved. Outputs are labelled deterministic / `AI · provider · model` / `Simulated`.

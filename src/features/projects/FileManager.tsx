@@ -1,11 +1,13 @@
-import { FileUp, RefreshCw, Replace, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { Eye, FileUp, RefreshCw, Replace, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { ConfirmDialog } from '@/components/Dialog';
 import { Badge, Button, Card, CardHeader, Select, type Tone } from '@/components/ui';
 import { suggestCategory } from '@/services/projectFiles';
+import { projectsClient } from '@/services/projectsClient';
 import { useProjectStore, type UploadOutcome } from '@/stores/projectStore';
 import { FILE_CATEGORIES, FILE_CATEGORY_LABEL, type FileCategory, type FileStatus, type ProjectFileMeta, type TabularConfig } from '@/types/project';
 import { ColumnConfigDialog } from './ColumnConfigDialog';
+import { FilePreviewDialog } from './FilePreviewDialog';
 
 const STATUS: Record<FileStatus, { tone: Tone; label: string }> = {
   parsed: { tone: 'ok', label: 'Parsed' }, 'needs-config': { tone: 'warn', label: 'Needs columns' }, 'stored-only': { tone: 'neutral', label: 'Context only' }, error: { tone: 'bad', label: 'Error' },
@@ -25,6 +27,8 @@ export function FileManager({ projectId, files }: { projectId: string; files: Pr
   const [configFor, setConfigFor] = useState<ProjectFileMeta | null>(null);
   const [deleting, setDeleting] = useState<ProjectFileMeta | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [previewFor, setPreviewFor] = useState<ProjectFileMeta | null>(null);
+  const loadFull = async (fileId: string) => (await projectsClient.bundle(projectId)).data?.files.find((x) => x.id === fileId) ?? null;
   const input = useRef<HTMLInputElement>(null);
   const replaceInput = useRef<HTMLInputElement>(null);
   const replaceTarget = useRef<ProjectFileMeta | null>(null);
@@ -50,7 +54,7 @@ export function FileManager({ projectId, files }: { projectId: string; files: Pr
         >
           <FileUp size={20} className="text-muted" />
           <p>Drop files here or <button type="button" className="text-primary underline" onClick={() => input.current?.click()}>browse</button></p>
-          <p className="text-xs text-muted">CSV, TSV, SQL/DDL, JSON, XML, YAML, TXT, Markdown. XLSX and PDF are stored but must be exported to CSV/text to be read.</p>
+          <p className="text-xs text-muted">CSV, TSV, Excel (each sheet becomes a file), SQL/DDL, JSON, XML, YAML, TXT, Markdown. PDFs are stored but cannot be read: upload their text.</p>
           <div className="flex flex-wrap items-center justify-center gap-3 text-xs">
             <label className="flex items-center gap-1"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Suggest category from file name</label>
             {!auto && <Select value={category} onChange={(e) => setCat(e.target.value as FileCategory)} aria-label="Category for uploaded files">{FILE_CATEGORIES.map((c) => <option key={c} value={c}>{FILE_CATEGORY_LABEL[c]}</option>)}</Select>}
@@ -82,6 +86,7 @@ export function FileManager({ projectId, files }: { projectId: string; files: Pr
                     <td className="px-3 py-2"><Badge tone={STATUS[f.status].tone}>{STATUS[f.status].label}</Badge></td>
                     <td className="px-3 py-2">
                       <div className="flex justify-end gap-1">
+                        <Button variant="outline" size="icon" aria-label={`Preview ${f.name}`} title="Preview what was read" onClick={() => setPreviewFor(f)}><Eye size={14} /></Button>
                         {tabular(f) && <Button variant="outline" size="icon" aria-label={`Choose columns for ${f.name}`} title="Choose columns" onClick={() => setConfigFor(f)}><SlidersHorizontal size={14} /></Button>}
                         <Button variant="outline" size="icon" aria-label={`Reprocess ${f.name}`} title="Reprocess" onClick={() => void act(() => reprocessFile(projectId, f.id))}><RefreshCw size={14} /></Button>
                         <Button variant="outline" size="icon" aria-label={`Replace ${f.name}`} title="Replace with a new version" onClick={() => { replaceTarget.current = f; replaceInput.current?.click(); }}><Replace size={14} /></Button>
@@ -105,9 +110,10 @@ export function FileManager({ projectId, files }: { projectId: string; files: Pr
         />
       </div>
       <ColumnConfigDialog
-        projectId={projectId} file={configFor} onClose={() => setConfigFor(null)}
+        file={configFor} onClose={() => setConfigFor(null)} load={loadFull}
         onSave={(cfg: TabularConfig) => configure(projectId, configFor?.id ?? '', cfg)}
       />
+      <FilePreviewDialog file={previewFor} onClose={() => setPreviewFor(null)} load={async (id) => { const f = await loadFull(id); return f ? { name: f.name, format: f.format, content: f.content, config: f.config, binary: f.binary } : null; }} />
       <ConfirmDialog
         open={!!deleting} title="Delete file?" tone="danger" confirmLabel="Delete" onCancel={() => setDeleting(null)}
         body={<>Remove <b>{deleting?.name}</b> from this project. Mappings and rules that came from it disappear from the project model; decisions you made about them are kept but may become stale.</>}

@@ -53,7 +53,11 @@ export function parseProjectFile(b: Record<string, unknown>): ProjectFile {
     if (typeof c.headerRow !== 'number' || c.headerRow < 0 || c.headerRow > 1000) throw bad('Invalid header row.');
     config = { purpose: c.purpose, headerRow: Math.floor(c.headerRow), columns: Object.fromEntries(Object.entries(cols).filter(([, v]) => typeof v === 'string').map(([k, v]) => [k.slice(0, 40), (v as string).slice(0, 200)])) };
   }
+  const st = b.stats;
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
+  const stats = st && typeof st === 'object' ? { tables: num((st as Record<string, unknown>).tables), columns: num((st as Record<string, unknown>).columns), primaryKeys: num((st as Record<string, unknown>).primaryKeys), foreignKeys: num((st as Record<string, unknown>).foreignKeys) } : undefined;
   return {
+    ...(stats ? { stats } : {}),
     id: typeof b.id === 'string' && /^[\w-]{1,80}$/.test(b.id) ? b.id : randomUUID(), name, size: typeof b.size === 'number' ? b.size : content.length,
     category: b.category as FileCategory, format: typeof b.format === 'string' ? (b.format as ProjectFile['format']) : 'unknown', hash: text(b.hash, 'hash', 40),
     uploadedAt: typeof b.uploadedAt === 'string' && !Number.isNaN(Date.parse(b.uploadedAt)) ? b.uploadedAt : new Date().toISOString(),

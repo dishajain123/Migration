@@ -2,14 +2,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { Dialog } from '@/components/Dialog';
 import { Button, Select } from '@/components/ui';
 import { FIELDS, inferTabular, PURPOSE_LABEL, readRows } from '@/domain/ingest/tabular';
-import { projectsClient } from '@/services/projectsClient';
 import type { ProjectFileMeta, TabularConfig, TabularPurpose } from '@/types/project';
 
 const PURPOSES: TabularPurpose[] = ['schema', 'mapping', 'rules'];
 
 /** Lets the user say what a CSV is when it could not be recognised: its purpose, header row and which header holds which field. */
-export function ColumnConfigDialog({ projectId, file, onClose, onSave }: {
-  projectId: string; file: ProjectFileMeta | null; onClose: () => void; onSave: (config: TabularConfig) => Promise<string | null>;
+export function ColumnConfigDialog({ file, load, onClose, onSave }: {
+  file: Pick<ProjectFileMeta, 'id' | 'name'> | null;
+  /** Content of the file (from the server for saved files, from memory for staged ones). */
+  load: (fileId: string) => Promise<{ content: string; config?: TabularConfig; category: string } | null>;
+  onClose: () => void; onSave: (config: TabularConfig) => Promise<string | null>;
 }) {
   const [rows, setRows] = useState<string[][] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -23,10 +25,9 @@ export function ColumnConfigDialog({ projectId, file, onClose, onSave }: {
     if (!file) return;
     let alive = true;
     setRows(null); setLoadError(null); setSaveError(null);
-    projectsClient.bundle(projectId).then((r) => {
+    load(file.id).then((f) => {
       if (!alive) return;
-      const f = r.data?.files.find((x) => x.id === file.id);
-      if (!f) { setLoadError(r.error?.message ?? 'File not found.'); return; }
+      if (!f) { setLoadError('The file could not be loaded.'); return; }
       const parsed = readRows(f.content);
       setRows(parsed);
       const guess = f.config ?? inferTabular(parsed) ?? null;
@@ -35,7 +36,8 @@ export function ColumnConfigDialog({ projectId, file, onClose, onSave }: {
       setColumns(guess?.columns ?? {});
     });
     return () => { alive = false; };
-  }, [file, projectId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [file?.id]);
 
   const header = useMemo(() => rows?.[headerRow] ?? [], [rows, headerRow]);
   const fields = FIELDS[purpose];

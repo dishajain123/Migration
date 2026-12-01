@@ -1,4 +1,5 @@
 import type { ColumnResolution, ProcSource, ReviewedMapping, WorkbookModel } from '@/types';
+import type { ProjectFile } from '@/types/project';
 import type { ExportDoc } from './exporters/types';
 import { spec, type PromptSpec } from './aiPrompts';
 import { extractJson } from './jsonExtract';
@@ -109,12 +110,35 @@ const mappingProblem = (r: ColumnResolution, role: string): RuleIssue | null => 
   return { severity: 'error', code: role === 'target' ? 'TARGET_UNMAPPED' : 'REF_UNMAPPED', message: `${role === 'target' ? 'Written column' : 'Referenced column'} ${name} ${why}. Confirm it in Mapping.` };
 };
 
-/** Allowed function names, when the project lists them ("Functions: A, B, C" in the target syntax notes). Null = no specification given. */
-export function allowedFunctions(syntaxNotes: string): Set<string> | null {
-  const m = /^\s*(?:allowed\s+)?functions?\s*[:=]\s*(.+)$/im.exec(syntaxNotes);
-  if (!m) return null;
-  const names = m[1].split(/[\s,;]+/).map((x) => x.replace(/\(\)$/, '').trim()).filter(Boolean);
-  return names.length ? new Set(names.map(up)) : null;
+/** Uploaded target-syntax files that can be read as text (PDFs and other binaries are kept but cannot be used). */
+export const syntaxFilesOf = (files: ProjectFile[]): ProjectFile[] => files.filter((f) => f.category === 'target-syntax' && !f.binary && f.status !== 'error');
+
+/**
+ * Allowed function names, when the project lists them: a "Functions: A, B, C" line in the target syntax notes or in an uploaded
+ * syntax file, or a JSON syntax file with a `functions` array (strings or `{ name }`). Null = no specification given, so
+ * functions are reported as unverified rather than assumed valid or invalid.
+ */
+export function allowedFunctions(syntaxNotes: string, syntaxFiles: ProjectFile[] = []): Set<string> | null {
+  const names = new Set<string>();
+  const addList = (s: string) => s.split(/[\s,;]+/).map((x) => x.replace(/\(\)$/, '').trim()).filter(Boolean).forEach((x) => names.add(up(x)));
+  const scan = (text: string) => { for (const m of text.matchAll(/^\s*(?:allowed\s+)?functions?\s*[:=]\s*(.+)$/gim)) addList(m[1]); };
+  scan(syntaxNotes);
+  for (const f of syntaxFilesOf(syntaxFiles)) {
+    scan(f.content);
+    if (f.format === 'json') {
+      try {
+        const v: unknown = JSON.parse(f.content);
+        const list = v && typeof v === 'object' ? (v as { functions?: unknown }).functions : undefined;
+        if (Array.isArray(list)) for (const x of list) { if (typeof x === 'string') names.add(up(x.replace(/\(\)$/, ''))); else if (x && typeof x === 'object' && typeof (x as { name?: unknown }).name === 'string') names.add(up((x as { name: string }).name)); }
+      } catch { /* not JSON: the Functions: line scan above already ran */ }
+    }
+  }
+  return names.size ? names : null;
+}
+
+/** The target syntax the conversion may rely on: manual notes plus the names of uploaded syntax files. Empty = none provided. */
+export function hasTargetSyntax(syntaxNotes: string, files: ProjectFile[]): boolean {
+  return !!syntaxNotes.trim() || syntaxFilesOf(files).length > 0;
 }
 
 const STRUCTURE = new Set(['IF', 'CASE', 'WHEN', 'THEN', 'ELSE', 'AND', 'OR', 'NOT', 'IN']);
@@ -179,8 +203,9 @@ export interface ConversionInput { prompt: PromptSpec; rules: ResolvedRule[]; mo
 const SCHEMA = [
   'JSON schema: {"rules": [{"id": string (copied exactly), "expression": string, "explanation": string (one or two sentences), "confidence": integer 0-100}],',
   '"unresolved": [{"id": string, "reason": string}]}.',
-  'Write each expression in the TARGET SYNTAX described in the context. Use only target columns from TARGET COLUMNS and only functions the syntax notes or excerpts name.',
-  'If the logic needs a source column with no mapped target column, a parameter with no value, or a construct the target syntax does not cover, do NOT guess:',
+  'Write each expression in the TARGET SYNTAX described in the context. Use only target columns from TARGET COLUMNS and only functions, operators and constructs the syntax notes or specification excerpts name.',
+  'If the context says no target syntax was provided, use only column references, literals and the plain operators of the named target technology; use no function you cannot justify from the context.',
+  'If the logic needs a source column with no mapped target column, a parameter with no value, an operation the target syntax does not cover (name the operation), or a construct you are unsure the target supports, do NOT guess:',
   'put the rule in "unresolved" and say what is missing. An unresolved rule is better than a wrong expression.',
 ].join(' ');
 
@@ -202,7 +227,9 @@ function ruleBlock(r: ResolvedRule, logicMax: number): string {
  * syntax notes and the few document excerpts retrieved for these rules - never the whole model or whole files.
  */
 export function buildConversionInput(
-  model: WorkbookModel, rules: ResolvedRule[], ctx: { syntaxNotes: string; excerpts: string[]; targetName: string; sourceName: string }, budget = 12000,
+  model: WorkbookModel, rules: ResolvedRule[],
+  ctx: { syntaxNotes: string; excerpts: string[]; targetName: string; sourceName: string; targetTech?: string; sourceTech?: string; hasSyntax: boolean; functions: Set<string> | null },
+  budget = 12000,
 ): ConversionInput | null {
   const picked: ResolvedRule[] = [];
   const blocks: string[] = [];
@@ -219,14 +246,17 @@ export function buildConversionInput(
     return t ? [`${t.name}(${clip(t.columns.map((c) => `${c.name}${c.dataType ? ` ${c.dataType}` : ''}`).join(', '), 1400)})`] : [];
   }).join('\n');
   const context = [
-    `SOURCE SYSTEM: ${ctx.sourceName}. TARGET SYSTEM: ${ctx.targetName}.`,
-    `TARGET SYNTAX NOTES (from the project):\n${clip(ctx.syntaxNotes.trim() || 'Not provided.', 1800)}`,
+    `SOURCE SYSTEM: ${ctx.sourceName}${ctx.sourceTech ? ` (${ctx.sourceTech})` : ''}. TARGET SYSTEM: ${ctx.targetName}${ctx.targetTech ? ` (${ctx.targetTech})` : ''}.`,
+    ctx.hasSyntax
+      ? `TARGET SYNTAX NOTES (from the project):\n${clip(ctx.syntaxNotes.trim() || 'None entered; see the specification excerpts.', 1800)}`
+      : 'TARGET SYNTAX: NO TARGET SYNTAX WAS PROVIDED for this project.',
+    ...(ctx.functions ? [`ALLOWED FUNCTIONS (the only functions you may call): ${Array.from(ctx.functions).slice(0, 80).join(', ')}`] : []),
     ...(ctx.excerpts.length ? [`TARGET SPECIFICATION EXCERPTS (uploaded documents):\n${ctx.excerpts.map((e, i) => `[${i + 1}] ${clip(e, 900)}`).join('\n')}`] : []),
     `RULES TO CONVERT (${picked.length}${rules.length > picked.length ? ` of ${rules.length}` : ''}):\n${blocks.join('\n')}`,
     `TARGET COLUMNS (the only columns you may reference):\n${listing || 'none'}`,
   ].join('\n\n');
   const prompt = spec(`Convert each ${ctx.sourceName} rule to a ${ctx.targetName} expression in the target syntax, preserving its meaning, or report it as unresolved. Every expression is validated and stays a draft until a person approves it.`, SCHEMA, context, 3072);
-  return { prompt, rules: picked, model, functions: allowedFunctions(ctx.syntaxNotes) };
+  return { prompt, rules: picked, model, functions: ctx.functions };
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);

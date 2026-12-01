@@ -1,10 +1,11 @@
 import { Check, Loader2, Sparkles, Undo2, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ConfirmDialog } from '@/components/Dialog';
 import { ExportMenu } from '@/components/ExportMenu';
 import { AsyncView, Badge, Button, Card, CardHeader, DataTable, Input, Select, Stat, type Tone } from '@/components/ui';
 import {
-  allowedFunctions, collectSourceRules, reviewReport, resolveRules, ruleIssues, templateColumns, unfilledTemplateColumns, validatedExport, type ResolvedRule, type RuleOutput,
+  allowedFunctions, hasTargetSyntax, collectSourceRules, reviewReport, resolveRules, ruleIssues, templateColumns, unfilledTemplateColumns, validatedExport, type ResolvedRule, type RuleOutput,
 } from '@/domain/projectConversion';
 import { readRows } from '@/domain/ingest/tabular';
 import { useActiveProject } from '@/hooks/useActiveProject';
@@ -16,7 +17,7 @@ import { withRateLimitRecovery } from '@/stores/rateLimitStore';
 import { selectReviewedMappings, useReviewStore } from '@/stores/reviewStore';
 import type { ApiResult, ProcSource, WorkbookModel } from '@/types';
 
-interface Inputs { model: WorkbookModel; procs: ProcSource[]; layout: { file: string; columns: string[] } | null }
+interface Inputs { model: WorkbookModel; procs: ProcSource[]; layout: { file: string; columns: string[] } | null; functions: Set<string> | null; hasSyntax: boolean }
 type View = 'all' | 'blocked' | 'draft' | 'ready' | 'approved' | 'rejected';
 const BATCH = 8;
 
@@ -35,7 +36,8 @@ export function GenericConversion() {
     const ctx = await loadActiveProject().catch(() => null);
     const tpl = ctx?.files.find((f) => f.category === 'output-template' && (f.format === 'csv' || f.format === 'tsv'));
     const layout = tpl ? { file: tpl.name, columns: templateColumns(readRows(tpl.content)) } : null;
-    return { data: { model: m.data, procs: p.data ?? [], layout }, meta: m.meta };
+    const notes = ctx?.project.targetSyntaxNotes ?? '';
+    return { data: { model: m.data, procs: p.data ?? [], layout, functions: allowedFunctions(notes, ctx?.files ?? []), hasSyntax: hasTargetSyntax(notes, ctx?.files ?? []) }, meta: m.meta };
   }, []);
   const mappingDecisions = useReviewStore((s) => s.mappingDecisions);
   const manual = useReviewStore((s) => s.manualMappings);
@@ -45,10 +47,11 @@ export function GenericConversion() {
   const [q, setQ] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ id: string; text: string } | null>(null);
+  const [confirmAll, setConfirmAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
 
-  const functions = useMemo(() => allowedFunctions(project.project.targetSyntaxNotes), [project.project.targetSyntaxNotes]);
+  const functions = inputs.data?.functions ?? null;
   const resolved = useMemo(() => (inputs.data ? resolveRules(inputs.data.model, collectSourceRules(inputs.data.model, inputs.data.procs), reviewed) : []), [inputs.data, reviewed]);
   const rows: Row[] = useMemo(() => resolved.map((res) => {
     const out = outputs[res.rule.id];
@@ -61,6 +64,7 @@ export function GenericConversion() {
   const shown = rows.filter((r) => (view === 'all' || r.view === view) && `${r.res.rule.label} ${r.res.rule.provenance}`.toLowerCase().includes(q.toLowerCase()));
   const current = rows.find((r) => r.res.rule.id === selected) ?? null;
   const counts = (v: Row['view']) => rows.filter((r) => r.view === v).length;
+  const readyIds = rows.filter((r) => r.view === 'ready').map((r) => r.res.rule.id);
   const askable = rows.filter((r) => !r.out && r.res.target.chosen).map((r) => r.res);
 
   const exportInput = () => ({
@@ -100,6 +104,7 @@ export function GenericConversion() {
             <Button size="sm" onClick={() => void convert()} disabled={busy || askable.length === 0} title="Sends only these rules, their mapped columns, the syntax notes and a few retrieved document excerpts to your AI provider.">
               {busy ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />} {busy ? 'Converting…' : `Convert with AI (${Math.min(BATCH, askable.length)} of ${askable.length})`}
             </Button>
+            <Button size="sm" variant="success" onClick={() => setConfirmAll(true)} disabled={readyIds.length === 0} title="Approves every rule that has an expression and passes all checks. Rules with errors, no expression or a rejection are left untouched."><Check size={13} /> Bulk approve all ({readyIds.length})</Button>
             <ExportMenu baseName="converted-rules" disabled={!validated || validated.included === 0} getDoc={() => (inputs.data ? validatedExport(exportInput()).doc : null)} />
             <ExportMenu baseName="conversion-review-report" getDoc={() => (inputs.data ? reviewReport(exportInput()) : null)} />
           </div>}
@@ -109,6 +114,13 @@ export function GenericConversion() {
           {inputs.data?.layout ? ` Layout follows ${inputs.data.layout.file}.` : ' No output template uploaded, so a default layout is used.'}
           {unfilled.length > 0 && <span className="text-warn"> These template columns cannot be filled from known data and are left empty: {unfilled.join(', ')}.</span>}
         </p>
+        {inputs.data && (
+          <p className={`border-b border-border px-4 py-2 text-xs ${inputs.data.hasSyntax ? 'text-muted' : 'text-warn'}`}>
+            {inputs.data.hasSyntax
+              ? `Target syntax provided${functions ? ` (${functions.size} allowed function(s) listed)` : '; no "Functions:" list found, so functions are reported as unverified'}. The AI is told to use only what it names.`
+              : `No target syntax provided: conversion uses only the ${project.targetName} metadata. Operations the model cannot justify are left unresolved, and functions are unverified. Add syntax notes or reference files in the project to improve this.`}
+          </p>
+        )}
         {message && <p role="status" className={`px-4 py-2 text-xs ${message.tone === 'ok' ? 'text-ok' : 'text-bad'}`}>{message.text}</p>}
         <div className="flex flex-wrap gap-2 border-b border-border p-3">
           <Input placeholder="Search rule or file…" value={q} onChange={(e) => setQ(e.target.value)} className="w-64" aria-label="Search rules" />
@@ -131,6 +143,12 @@ export function GenericConversion() {
           )}
         </AsyncView>
       </Card>
+
+      <ConfirmDialog
+        open={confirmAll} title="Approve all ready rules?" confirmLabel={`Approve ${readyIds.length} rule(s)`} onCancel={() => setConfirmAll(false)}
+        body={<>Approves the {readyIds.length} rule(s) that have an expression and pass every check. The other {rows.length - readyIds.length} rule(s) (blocked, without an expression, already decided or rejected) are not touched. You can still reject or clear any decision afterwards.</>}
+        onConfirm={() => { decide(readyIds, 'approved'); setMessage({ tone: 'ok', text: `${readyIds.length} rule(s) approved. ${rows.length - readyIds.length} left as they were.` }); }}
+      />
 
       {current && inputs.data && (
         <Card>

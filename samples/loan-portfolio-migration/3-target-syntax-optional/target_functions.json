@@ -1,0 +1,8 @@
+{
+  "language": "PostgreSQL 15 scalar expressions",
+  "functions": [
+    "COALESCE", "NULLIF", "GREATEST", "LEAST", "ROUND", "ABS", "CEIL", "FLOOR",
+    "UPPER", "LOWER", "TRIM", "LENGTH", "SUBSTR", "CAST", "DATE_PART", "AGE"
+  ],
+  "parameters": [{ "name": ":as_of_date", "type": "date", "description": "Run date of the nightly load" }]
+}

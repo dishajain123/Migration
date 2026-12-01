@@ -65,6 +65,8 @@ export interface ForeignKey {
   fromColumn: string;
   toTable: string;
   toColumn: string;
+  /** Which side declared it: 'CrisMac' = source role, 'TRAQ' = target role. */
+  system?: SystemKind;
   sheet: string;
   rowNo: number;
 }
@@ -145,6 +147,8 @@ export interface WorkbookModel {
   foreignKeys?: ForeignKey[];
   /** Business rules from uploaded rule lists (generic projects). */
   rules?: UploadedRule[];
+  /** True for models built from uploads (any source/target); false/absent for the bundled CrisMac workbook. Enables generic-only engine behaviour. */
+  generic?: boolean;
   /** Known gaps for this model. Absent = the bundled CrisMac list in `domain/constants.ts`. */
   gaps?: string[];
   loadedAt: string;
@@ -514,7 +518,7 @@ export interface CandidateTrace {
   column: string;
   type: string;
   /** Where the candidate came from: unmapped list, feeder-table column, or staging column feeding a MART table. */
-  pool: 'unmapped-list' | 'feeder-table' | 'staging-feeder';
+  pool: 'unmapped-list' | 'feeder-table' | 'staging-feeder' | 'source-schema';
   nameScore: number;
   typeScore: number;
   exact: boolean;

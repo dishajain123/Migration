@@ -7,7 +7,7 @@ import type { ApiResult, FlowRequest, ReviewedMapping } from '@/types';
 import type { AiInsight, CompletionResult, ModelChoice } from '@/types/ai';
 import type { MappingProposalSet } from '@/types/mappingAi';
 import type { EnrichmentOptions } from '@/types/profile';
-import { buildConversionInput, parseConversionOutput } from '@/domain/projectConversion';
+import { allowedFunctions, buildConversionInput, hasTargetSyntax, parseConversionOutput } from '@/domain/projectConversion';
 import { buildIndex as buildKnowledgeIndex, search } from '@/domain/retrieval';
 import { getKnowledge } from '../chat/knowledgeSource';
 import { loadActiveProject } from '../projectData';
@@ -28,7 +28,10 @@ async function documentExcerpts(query: string): Promise<string[]> {
     const { chunks } = await getKnowledge();
     const docs = chunks.filter((c) => c.kind === 'documentation');
     if (!docs.length) return [];
-    return search(buildKnowledgeIndex(docs), query, { entities: [], limit: 3 }).map((r) => `${r.chunk.title}\n${r.chunk.text}`);
+    // Uploaded target-syntax files (stored as "syntax/<name>") come first: they are the specification the output must follow.
+    const top = (list: typeof docs, limit: number) => (list.length ? search(buildKnowledgeIndex(list), query, { entities: [], limit }) : []);
+    const picked = [...top(docs.filter((c) => c.id.startsWith('doc:syntax/')), 4), ...top(docs.filter((c) => !c.id.startsWith('doc:syntax/')), 2)];
+    return picked.map((r) => `${r.chunk.title}\n${r.chunk.text}`);
   } catch { return []; }
 }
 
@@ -119,6 +122,8 @@ export function createAgentAi(deps: Deps, gateway: AiGatewayClient, decisions?: 
       const query = req.rules.slice(0, 8).map((r) => `${r.rule.logic} ${r.rule.column}`).join(' ');
       const input = buildConversionInput(m.value, req.rules, {
         syntaxNotes: ctx.project.targetSyntaxNotes, excerpts: await documentExcerpts(query), sourceName: ctx.project.source.name, targetName: ctx.project.target.name,
+        sourceTech: ctx.project.source.technology, targetTech: ctx.project.target.technology,
+        hasSyntax: hasTargetSyntax(ctx.project.targetSyntaxNotes, ctx.files), functions: allowedFunctions(ctx.project.targetSyntaxNotes, ctx.files),
       }, req.budget);
       if (!input) return fail('NO_CONTEXT', 'There are no rules to convert.');
       const r = await gateway.complete({ messages: input.prompt.messages, json: true, maxTokens: input.prompt.maxTokens, temperature: 0.1, agent: 'agent5-project-convert', provider: choice?.provider, model: choice?.model });

@@ -1,0 +1,12 @@
+Table,Column,Data Type,Nullable,PK,References,Description
+LookupAssetClass,AssetClassCode,VARCHAR(10),No,Yes,,Regulatory asset classification code used on LoanAccount.AssetClass
+LookupAssetClass,Description,VARCHAR(60),No,,,Display name of the class
+LookupAssetClass,MinDpd,INT,No,,,Lowest days-past-due that falls in this class
+LookupAssetClass,MaxDpd,INT,Yes,,,Highest days-past-due in this class (NULL = open ended)
+LookupAssetClass,IsNpa,BIT,No,,,1 when the class counts as non-performing
+LookupCurrency,CurrencyCode,CHAR(3),No,Yes,,ISO 4217 currency code
+LookupCurrency,CurrencyName,VARCHAR(40),No,,,Currency name
+LookupCurrency,MinorUnits,TINYINT,No,,,Number of decimal places for the currency
+LookupKycStatus,KycStatusCode,VARCHAR(10),No,Yes,,KYC state code used on Customer.KycStatus
+LookupKycStatus,Description,VARCHAR(60),No,,,Meaning of the state
+LookupKycStatus,AllowsDisbursement,BIT,No,,,1 when a customer in this state may receive a disbursement

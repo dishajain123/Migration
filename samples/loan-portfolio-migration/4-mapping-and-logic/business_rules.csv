@@ -1,0 +1,9 @@
+Rule ID,Table,Column,Rule,Description
+BR-101,Customer,KycStatus,KycStatus = 'VERIFIED' OR KycStatus = 'IN_REVIEW',Only customers that are verified or in review may hold an active loan (KYC policy 4.2)
+BR-102,LoanAccount,OutstandingPrincipal,OutstandingPrincipal <= SanctionAmount,Outstanding principal can never exceed the sanctioned amount
+BR-103,LoanAccount,MaturityDate,MaturityDate > DisbursementDate,A loan must mature after it is disbursed
+BR-104,Repayment,PrincipalPaid,PrincipalPaid + InterestPaid + PenaltyPaid > 0,A repayment must pay something
+BR-105,Collateral,MarketValue,CASE WHEN LienStatus = 'LIEN_ACTIVE' THEN MarketValue ELSE 0 END,Only collateral under an active lien counts towards cover
+BR-106,Customer,Email,LOWER(TRIM(Email)),E-mail addresses are stored trimmed and lower-case
+BR-107,LoanAccount,InterestRate,InterestRate >= 0 AND InterestRate <= 36,Annual interest rate is a percentage between 0 and 36
+BR-108,LoanAccount,NextDueDate,"CASE WHEN Status = 'CLOSED' THEN NULL ELSE NextDueDate END",Closed loans have no next due date

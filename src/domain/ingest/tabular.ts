@@ -13,6 +13,7 @@ export const FIELDS: Record<TabularPurpose, FieldSpec[]> = {
     { key: 'dataType', label: 'Data type', required: false, synonyms: ['datatype', 'type', 'columntype', 'fieldtype', 'sqltype'] },
     { key: 'nullable', label: 'Nullable / mandatory', required: false, synonyms: ['nullable', 'isnullable', 'null', 'mandatory', 'required', 'notnull'] },
     { key: 'primaryKey', label: 'Primary key flag', required: false, synonyms: ['pk', 'primarykey', 'iskey', 'key'] },
+    { key: 'references', label: 'References (foreign key)', required: false, synonyms: ['references', 'referencedcolumn', 'referencedtable', 'foreignkey', 'fk', 'refersto', 'referenceto'] },
     { key: 'description', label: 'Description', required: false, synonyms: ['description', 'desc', 'definition', 'comment', 'comments'] },
   ],
   mapping: [
@@ -75,7 +76,13 @@ export function inferTabular(rows: string[][], hint?: TabularPurpose): TabularCo
   return best && !tie ? best.cfg : null;
 }
 
-export interface SchemaRow { table: string; column: string; dataType: string; nullable: boolean | null; primaryKey: boolean; description: string; rowNo: number }
+export interface SchemaRow { table: string; column: string; dataType: string; nullable: boolean | null; primaryKey: boolean; description: string; references?: { table: string; column: string }; rowNo: number }
+
+/** "Table.Column" or "Table(Column)" -> parts. Anything else is not a usable reference. */
+export function parseReference(v: string): { table: string; column: string } | undefined {
+  const m = /^\s*([^.()\s]+)\s*[.(]\s*([^)\s]+)\s*\)?\s*$/.exec(v);
+  return m ? { table: m[1], column: m[2] } : undefined;
+}
 export interface MappingRecord { sourceTable: string; sourceColumn: string; targetTable: string; targetColumn: string; mapType: string; remark: string; sourceType: string; targetType: string; rowNo: number }
 export interface RuleRecord { name: string; table: string; column: string; expression: string; description: string; rowNo: number }
 
@@ -102,7 +109,8 @@ export function parseSchemaRows(rows: string[][], cfg: TabularConfig): SchemaRow
   rows.slice(cfg.headerRow + 1).forEach((r, i) => {
     const table = get(r, 'table'); const column = get(r, 'column');
     if (!table || !column) return;
-    out.push({ table, column, dataType: get(r, 'dataType'), nullable: toNullable(get(r, 'nullable'), cfg.columns.nullable ?? ''), primaryKey: YES.test(get(r, 'primaryKey')), description: get(r, 'description'), rowNo: cfg.headerRow + i + 2 });
+    const ref = parseReference(get(r, 'references'));
+    out.push({ table, column, dataType: get(r, 'dataType'), nullable: toNullable(get(r, 'nullable'), cfg.columns.nullable ?? ''), primaryKey: YES.test(get(r, 'primaryKey')), description: get(r, 'description'), ...(ref ? { references: ref } : {}), rowNo: cfg.headerRow + i + 2 });
   });
   return out;
 }
